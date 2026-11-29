@@ -27,7 +27,7 @@ const DEVICE_STATUSES = ["online", "offline"];
 export const createDeviceSchema = z.object({
   // Human-readable device name
   name: z
-    .string({ error: "Device name must be a string" })
+    .string({ error: "Device name must be a  string" })
     .trim()
     .min(1, "Device name is required")
     .max(100, "Device name must not exceed 100 characters"),
@@ -115,6 +115,6 @@ export const updateDeviceSchema = z
     },
     {
       message:
-        "At least one field must be provided to update (name, deviceType, location, or status)",
+        "At least one field must a be provided to update (name, deviceType, location, or status)",
     }
   );
