@@ -115,6 +115,6 @@ export const updateDeviceSchema = z
     },
     {
       message:
-        "At least one field must  be provided to update (name, deviceType, location, or status)",
+        "At least one field must a be provided to update (name, deviceType, location, or status)",
     }
   );
