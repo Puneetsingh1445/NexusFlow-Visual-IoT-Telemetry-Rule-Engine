@@ -8,7 +8,7 @@ const authMiddleware = (req, res, next) => {
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
       return res.status(401).json({
         success: false,
-        message: "Access denied. Please provide a valid token.",
+        message: "Access is denied. Please provide a valid token.",
       });
     }
 
