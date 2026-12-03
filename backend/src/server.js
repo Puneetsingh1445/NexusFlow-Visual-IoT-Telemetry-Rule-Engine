@@ -8,29 +8,73 @@ dns.setServers(["8.8.8.8", "8.8.4.4"]);
 import "dotenv/config";
 
 import http from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { Server } from "socket.io";
+import jwt from "jsonwebtoken";
 
 import app from "./app.js";
 import connectDB from "./config/database.js";
+import { socketCorsOptions } from "./config/cors.js";
 
 const PORT = process.env.PORT || 5000;
 
 // Create HTTP server using Express
 const httpServer = http.createServer(app);
 
-// Initialize Socket.IO
+// Initialize Socket.IO with restricted CORS
 const io = new Server(httpServer, {
-  cors: {
-    origin: "*",
-    methods: ["GET", "POST"],
-  },
+  cors: socketCorsOptions,
 });
 
 // Make Socket.IO available to other backend files
 app.set("io", io);
 
-// Socket.IO connection handling
+// Authenticate every Socket.IO connection using the same JWT secret and payload
+io.use((socket, next) => {
+  try {
+    const jwtSecret = process.env.JWT_SECRET;
+    if (!jwtSecret) {
+      console.error("Socket.IO authentication error: JWT_SECRET is not configured");
+      return next(new Error("Authentication error: Server configuration error"));
+    }
+
+    const token = socket.handshake.auth?.token;
+
+    if (!token || typeof token !== "string" || token.trim() === "") {
+      return next(new Error("Authentication error: Token is required"));
+    }
+
+    const decoded = jwt.verify(token, jwtSecret);
+
+    if (
+      !decoded ||
+      typeof decoded !== "object" ||
+      typeof decoded.userId !== "string" ||
+      decoded.userId.trim() === ""
+    ) {
+      return next(new Error("Authentication error: Invalid token payload"));
+    }
+
+    socket.user = {
+      userId: decoded.userId,
+      role: decoded.role,
+    };
+
+    return next();
+  } catch (error) {
+    if (error.name === "TokenExpiredError") {
+      return next(new Error("Authentication error: Token expired"));
+    }
+    return next(new Error("Authentication error: Invalid token"));
+  }
+});
+
+// Socket.IO connection handling — bind each socket strictly to its own user room
 io.on("connection", (socket) => {
+  const userRoom = `user:${socket.user.userId}`;
+  socket.join(userRoom);
+
   console.log("Client connected:", socket.id);
 
   socket.on("disconnect", () => {
@@ -55,4 +99,12 @@ const startServer = async () => {
   }
 };
 
-startServer();
+const isMainModule =
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isMainModule) {
+  startServer();
+}
+
+export { app, httpServer, io, startServer };

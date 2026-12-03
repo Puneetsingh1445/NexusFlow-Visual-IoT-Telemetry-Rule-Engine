@@ -1,7 +1,18 @@
-
 import { io } from "socket.io-client";
 
-const socket = io("http://localhost:5000");
+const token = process.argv[2] || process.env.SOCKET_TEST_TOKEN;
+
+if (!token) {
+  console.error("Usage: node testSocket.js <jwtToken>");
+  console.error("Or set SOCKET_TEST_TOKEN environment variable.");
+  process.exit(1);
+}
+
+const socket = io("http://localhost:5000", {
+  auth: {
+    token,
+  },
+});
 
 socket.on("connect", () => {
   console.log("Connected to NexusFlow Socket.IO!");

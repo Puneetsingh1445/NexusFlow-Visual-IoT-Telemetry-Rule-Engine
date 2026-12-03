@@ -2,16 +2,15 @@
 /**
  * actionExecutor.js — Executes the action when a workflow condition is matched.
  *
- * WHAT CHANGED from the original:
- * - Alert.create() now includes userId — the alert inherits ownership from
- *   the workflow that triggered it. This ensures alerts appear in the correct
- *   user's alert list and cannot be accessed by other users.
- * - workflow.userId is available because the Workflow document was fetched
- *   with userId in workflowEvaluator.js.
+ * WHAT CHANGED:
+ * - Alert.create() includes userId — the alert inherits ownership from
+ *   the workflow that triggered it.
+ * - Real-time alerts are emitted only to the owner's user-specific room
+ *   (`user:${workflow.userId}`) instead of broadcasting globally.
+ * - Missing workflow.userId is rejected safely without global fallback.
  *
  * WHAT IS UNCHANGED:
  * - The alert message format is identical.
- * - The Socket.IO broadcast (io.emit("newAlert")) is identical.
  * - The webhook branch is entirely unchanged.
  * - Error handling structure is identical.
  */
@@ -26,6 +25,15 @@ const executeAction = async (workflow, reading, io = null) => {
     // ACTION 1: ALERT
     // ─────────────────────────────────────────
     if (workflow.action === "alert") {
+      if (!workflow?.userId) {
+        console.error("Alert action failed: workflow.userId is missing");
+        return {
+          success: false,
+          action: "alert",
+          message: "Workflow owner (userId) is missing",
+        };
+      }
+
       const parameter = workflow.condition.parameter;
       const actualValue = reading[parameter];
       const threshold = workflow.condition.value;
@@ -43,10 +51,11 @@ const executeAction = async (workflow, reading, io = null) => {
         userId: workflow.userId, // ← ownership recorded here
       });
 
-      // Broadcast to connected frontend clients via Socket.IO
+      // Emit real-time alert only to the workflow owner's Socket.IO room
       if (io) {
-        io.emit("newAlert", alert);
-        console.log("Real-time alert broadcast:", alert._id);
+        const userRoom = `user:${workflow.userId}`;
+        io.to(userRoom).emit("newAlert", alert);
+        console.log("Real-time alert emitted to room:", userRoom, "Alert:", alert._id);
       }
 
       return {

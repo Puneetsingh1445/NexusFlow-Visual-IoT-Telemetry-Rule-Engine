@@ -16,6 +16,7 @@ import authMiddleware from "./middleware/authMiddleware.js";
 
 // Import centralized error handler (Task 3)
 import errorHandler from "./middleware/errorHandler.js";
+import { expressCorsOptions } from "./config/cors.js";
 
 const app = express();
 
@@ -24,7 +25,7 @@ const app = express();
 // ================================
 
 app.use(helmet());
-app.use(cors());
+app.use(cors(expressCorsOptions));
 app.use(express.json());
 app.use(morgan("dev"));
 
