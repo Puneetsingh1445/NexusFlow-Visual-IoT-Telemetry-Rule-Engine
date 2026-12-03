@@ -13,12 +13,24 @@ import authRoutes from "./routes/authRoutes.js";
 
 // Import authentication middleware
 import authMiddleware from "./middleware/authMiddleware.js";
+import { apiLimiter } from "./middleware/rateLimiter.js";
 
 // Import centralized error handler (Task 3)
 import errorHandler from "./middleware/errorHandler.js";
 import { expressCorsOptions } from "./config/cors.js";
 
 const app = express();
+
+// Trust the first proxy hop in production (or when configured) so rate limiting uses the real client IP
+const trustProxyHops =
+  process.env.TRUST_PROXY !== undefined
+    ? process.env.TRUST_PROXY === "false" || process.env.TRUST_PROXY === "0"
+      ? false
+      : Number(process.env.TRUST_PROXY) || 1
+    : process.env.NODE_ENV === "production"
+      ? 1
+      : false;
+app.set("trust proxy", trustProxyHops);
 
 // ================================
 // MIDDLEWARE
@@ -61,7 +73,7 @@ app.get("/api/health", (req, res) => {
 app.use("/api/auth", authRoutes);
 
 // Protected route - Get logged-in user info
-app.get("/api/auth/me", authMiddleware, (req, res) => {
+app.get("/api/auth/me", apiLimiter, authMiddleware, (req, res) => {
   res.status(200).json({
     success: true,
     message: "Authentication successful!",
@@ -73,10 +85,10 @@ app.get("/api/auth/me", authMiddleware, (req, res) => {
 // DEVICE ROUTES  (protected — valid JWT required)
 // ================================
 
-app.use("/api/devices", authMiddleware, deviceRoutes);
+app.use("/api/devices", apiLimiter, authMiddleware, deviceRoutes);
 
 // ================================
-// TELEMETRY ROUTES  (protected — valid JWT required)
+// TELEMETRY ROUTES  (protected — valid JWT required; rate limiters applied per-route)
 // ================================
 
 app.use("/api/telemetry", authMiddleware, telemetryRoutes);
@@ -85,13 +97,13 @@ app.use("/api/telemetry", authMiddleware, telemetryRoutes);
 // WORKFLOW ROUTES  (protected — valid JWT required)
 // ================================
 
-app.use("/api/workflows", authMiddleware, workflowRoutes);
+app.use("/api/workflows", apiLimiter, authMiddleware, workflowRoutes);
 
 // ================================
 // ALERT ROUTES  (protected — valid JWT required)
 // ================================
 
-app.use("/api/alerts", authMiddleware, alertRoutes);
+app.use("/api/alerts", apiLimiter, authMiddleware, alertRoutes);
 
 // ================================
 // 404 - ROUTE NOT FOUND

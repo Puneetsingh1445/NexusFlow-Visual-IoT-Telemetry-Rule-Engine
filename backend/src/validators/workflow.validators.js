@@ -11,10 +11,25 @@
  */
 
 import z from "zod";
+import { validateWebhookUrl } from "../services/webhookService.js";
 
 const CONDITION_PARAMETERS = ["temperature", "humidity", "pressure"];
 const CONDITION_OPERATORS = ["greater_than", "less_than", "equal_to"];
 const WORKFLOW_ACTIONS = ["alert", "webhook"];
+
+const addSafeWebhookValidation = (data, ctx) => {
+  if (typeof data.webhookUrl === "string" && data.webhookUrl.trim() !== "") {
+    try {
+      validateWebhookUrl(data.webhookUrl);
+    } catch (error) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["webhookUrl"],
+        message: error.message,
+      });
+    }
+  }
+};
 
 // ─────────────────────────────────────────────
 // CONDITION SUB-SCHEMA (reused in create + update)
@@ -88,7 +103,8 @@ export const createWorkflowSchema = z
         "A valid HTTPS webhook URL is required when action is set to 'webhook'",
       path: ["webhookUrl"],
     }
-  );
+  )
+  .superRefine(addSafeWebhookValidation);
 
 // ─────────────────────────────────────────────
 // UPDATE WORKFLOW SCHEMA  (all fields are optional for partial updates)
@@ -140,4 +156,5 @@ export const updateWorkflowSchema = z
         "A valid HTTPS webhook URL is required when action is set to 'webhook'",
       path: ["webhookUrl"],
     }
-  );
+  )
+  .superRefine(addSafeWebhookValidation);

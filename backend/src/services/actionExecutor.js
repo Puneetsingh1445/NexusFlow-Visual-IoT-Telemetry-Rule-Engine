@@ -93,7 +93,6 @@ const executeAction = async (workflow, reading, io = null) => {
         action: "webhook",
         message: webhookResult.message,
         statusCode: webhookResult.statusCode,
-        response: webhookResult.response,
       };
     }
 

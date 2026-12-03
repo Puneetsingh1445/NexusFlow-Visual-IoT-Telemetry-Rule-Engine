@@ -20,6 +20,7 @@
 import Workflow from "../models/Workflow.js";
 import Device from "../models/Device.js";
 import ApiError from "../errors/ApiError.js";
+import { validateWebhookUrl } from "../services/webhookService.js";
 
 // ─────────────────────────────────────────────
 // CREATE WORKFLOW
@@ -40,6 +41,14 @@ export const createWorkflow = async (req, res, next) => {
           "Device not found. Make sure the device belongs to your account."
         )
       );
+    }
+
+    if (webhookUrl) {
+      try {
+        validateWebhookUrl(webhookUrl);
+      } catch (validationError) {
+        return next(new ApiError(422, validationError.message));
+      }
     }
 
     const workflow = await Workflow.create({
@@ -96,6 +105,43 @@ export const updateWorkflow = async (req, res, next) => {
     // Zod's z.never() already blocks them, but we explicitly remove them
     // here as a defence-in-depth measure.
     const { userId: _u, deviceId: _d, isConditionActive: _c, ...safeUpdate } = req.body;
+
+    if (typeof safeUpdate.webhookUrl === "string" && safeUpdate.webhookUrl.trim() !== "") {
+      try {
+        validateWebhookUrl(safeUpdate.webhookUrl);
+      } catch (validationError) {
+        return next(new ApiError(422, validationError.message));
+      }
+    }
+
+    // Ensure a webhook workflow cannot be updated into an invalid state (e.g. null webhookUrl)
+    if (safeUpdate.action !== undefined || safeUpdate.webhookUrl !== undefined) {
+      const existingWorkflow = await Workflow.findOne({ _id: workflowId, userId });
+      if (!existingWorkflow) {
+        return next(new ApiError(404, "Workflow not found"));
+      }
+      const nextAction = safeUpdate.action ?? existingWorkflow.action;
+      const nextWebhookUrl =
+        safeUpdate.webhookUrl !== undefined
+          ? safeUpdate.webhookUrl
+          : existingWorkflow.webhookUrl;
+
+      if (nextAction === "webhook") {
+        if (!nextWebhookUrl) {
+          return next(
+            new ApiError(
+              422,
+              "A valid HTTPS webhook URL is required when action is set to 'webhook'"
+            )
+          );
+        }
+        try {
+          validateWebhookUrl(nextWebhookUrl);
+        } catch (validationError) {
+          return next(new ApiError(422, validationError.message));
+        }
+      }
+    }
 
     // findOneAndUpdate with BOTH _id and userId:
     // - If the workflow belongs to this user → update and return the new document.

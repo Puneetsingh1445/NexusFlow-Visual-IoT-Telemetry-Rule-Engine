@@ -16,8 +16,7 @@ import jwt from "jsonwebtoken";
 import app from "./app.js";
 import connectDB from "./config/database.js";
 import { socketCorsOptions } from "./config/cors.js";
-
-const PORT = process.env.PORT || 5000;
+import { validateEnv } from "./config/env.js";
 
 // Create HTTP server using Express
 const httpServer = http.createServer(app);
@@ -85,12 +84,15 @@ io.on("connection", (socket) => {
 // Start server
 const startServer = async () => {
   try {
+    // Validate required environment configuration before connecting or listening
+    const config = validateEnv(process.env);
+
     // Connect to MongoDB
     await connectDB();
 
     // Start HTTP and Socket.IO server
-    httpServer.listen(PORT, () => {
-      console.log(`NexusFlow server running on port ${PORT}`);
+    httpServer.listen(config.port, () => {
+      console.log(`NexusFlow server running on port ${config.port}`);
       console.log("Socket.IO is ready!");
     });
   } catch (error) {
