@@ -16,6 +16,7 @@
  */
 
 import z from "zod";
+import { deviceIdSchema } from "./common.validators.js";
 
 // Allowed device types — must match the enum in Device.js
 const DEVICE_TYPES = ["temperature", "humidity", "pressure", "other"];
@@ -24,38 +25,31 @@ const DEVICE_STATUSES = ["online", "offline"];
 // ─────────────────────────────────────────────
 // CREATE DEVICE SCHEMA
 // ─────────────────────────────────────────────
-export const createDeviceSchema = z.object({
-  // Human-readable device name
-  name: z
-    .string({ error: "Device name must be a  string" })
-    .trim()
-    .min(1, "Device name is required")
-    .max(100, "Device name must not exceed 100 characters"),
+export const createDeviceSchema = z
+  .object({
+    // Human-readable device name
+    name: z
+      .string({ error: "Device name must be a string" })
+      .trim()
+      .min(1, "Device name is required")
+      .max(100, "Device name must not exceed 100 characters"),
 
-  // Unique device identifier supplied by the user/IoT system
-  // Allow alphanumeric, hyphens, and underscores only
-  deviceId: z
-    .string({ error: "Device ID must be a string" })
-    .trim()
-    .min(1, "Device ID is required")
-    .max(64, "Device ID must not exceed 64 characters")
-    .regex(
-      /^[a-zA-Z0-9_-]+$/,
-      "Device ID must only contain letters, numbers, hyphens, or underscores"
-    ),
+    // Unique device identifier supplied by the user/IoT system
+    deviceId: deviceIdSchema,
 
-  // Must be one of the supported sensor types
-  deviceType: z.enum(DEVICE_TYPES, {
-    error: `Device type must be one of: ${DEVICE_TYPES.join(", ")}`,
-  }),
+    // Must be one of the supported sensor types
+    deviceType: z.enum(DEVICE_TYPES, {
+      error: `Device type must be one of: ${DEVICE_TYPES.join(", ")}`,
+    }),
 
-  // Optional location string
-  location: z
-    .string()
-    .trim()
-    .max(200, "Location must not exceed 200 characters")
-    .optional(),
-});
+    // Optional location string
+    location: z
+      .string({ error: "Location must be a string" })
+      .trim()
+      .max(200, "Location must not exceed 200 characters")
+      .optional(),
+  })
+  .strict();
 
 // ─────────────────────────────────────────────
 // UPDATE DEVICE SCHEMA
@@ -83,7 +77,7 @@ export const updateDeviceSchema = z
 
     // Optional location update
     location: z
-      .string()
+      .string({ error: "Location must be a string" })
       .trim()
       .max(200, "Location must not exceed 200 characters")
       .optional(),
@@ -96,7 +90,6 @@ export const updateDeviceSchema = z
       .optional(),
 
     // BLOCKED: deviceId must never be changed after creation.
-    // z.never() causes Zod to reject the request if this field is present.
     deviceId: z
       .never({ error: "Device ID cannot be changed after creation" })
       .optional(),
@@ -106,6 +99,7 @@ export const updateDeviceSchema = z
       .never({ error: "Ownership cannot be changed" })
       .optional(),
   })
+  .strict()
   // Cross-field rule: reject the request if the body is completely empty.
   // A PUT with no fields is meaningless — at least one must be provided.
   .refine(
@@ -115,6 +109,6 @@ export const updateDeviceSchema = z
     },
     {
       message:
-        "At least one field must a be provided to update (name, deviceType, location, or status)",
+        "At least one field must be provided to update (name, deviceType, location, or status)",
     }
   );

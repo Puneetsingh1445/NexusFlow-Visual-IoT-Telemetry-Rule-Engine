@@ -38,7 +38,7 @@ app.set("trust proxy", trustProxyHops);
 
 app.use(helmet());
 app.use(cors(expressCorsOptions));
-app.use(express.json());
+app.use(express.json({ limit: "16kb" }));
 app.use(morgan("dev"));
 
 // ================================

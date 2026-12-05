@@ -8,38 +8,33 @@
  */
 
 import z from "zod";
+import { createMongoIdSchema, deviceIdSchema } from "./common.validators.js";
 
 // ─────────────────────────────────────────────
 // MONGODB OBJECTID PARAM SCHEMA
 // Used for routes like PATCH /api/alerts/:id and DELETE /api/alerts/:id
 // ─────────────────────────────────────────────
-
-// A valid MongoDB ObjectId is exactly 24 hexadecimal characters
-const mongoIdRegex = /^[a-fA-F0-9]{24}$/;
-
-export const alertIdParamSchema = z.object({
-  id: z
-    .string({ error: "Alert ID must be a string" })
-    .regex(mongoIdRegex, "Invalid alert ID format — must be a 24-character hex string"),
-});
+export const alertIdParamSchema = z
+  .object({
+    id: createMongoIdSchema("Alert ID", "alert ID"),
+  })
+  .strict();
 
 // ─────────────────────────────────────────────
 // DEVICE ID PARAM SCHEMA
-// Used for GET /api/alerts/device/:deviceId
+// Used for GET /api/alerts/device/:deviceId and GET /api/telemetry/:deviceId
 // ─────────────────────────────────────────────
-export const deviceIdParamSchema = z.object({
-  deviceId: z
-    .string({ error: "Device ID must be a string" })
-    .trim()
-    .min(1, "Device ID is required")
-    .max(64, "Device ID is too long"),
-});
+export const deviceIdParamSchema = z
+  .object({
+    deviceId: deviceIdSchema,
+  })
+  .strict();
 
 // ─────────────────────────────────────────────
-// WORKFLOW ID PARAM SCHEMA  (reusable for workflow routes too)
+// WORKFLOW / DEVICE / GENERIC OBJECTID PARAM SCHEMA
 // ─────────────────────────────────────────────
-export const mongoIdParamSchema = z.object({
-  id: z
-    .string({ error: "ID must be a string" })
-    .regex(mongoIdRegex, "Invalid ID format — must be a 24-character hex string"),
-});
+export const mongoIdParamSchema = z
+  .object({
+    id: createMongoIdSchema("ID", "ID"),
+  })
+  .strict();

@@ -93,6 +93,15 @@ export const getWorkflows = async (req, res, next) => {
   }
 };
 
+const UPDATABLE_WORKFLOW_FIELDS = [
+  "name",
+  "description",
+  "condition",
+  "action",
+  "webhookUrl",
+  "isActive",
+];
+
 // ─────────────────────────────────────────────
 // UPDATE WORKFLOW
 // ─────────────────────────────────────────────
@@ -101,10 +110,23 @@ export const updateWorkflow = async (req, res, next) => {
     const userId = req.user.userId;
     const workflowId = req.params.id; // already validated as a valid ObjectId by Zod
 
-    // Strip any fields that must never be changed via update
-    // Zod's z.never() already blocks them, but we explicitly remove them
-    // here as a defence-in-depth measure.
-    const { userId: _u, deviceId: _d, isConditionActive: _c, ...safeUpdate } = req.body;
+    // Explicit allowlist of updatable fields — blocks userId, deviceId,
+    // isConditionActive, MongoDB operators, and any unexpected properties.
+    const safeUpdate = {};
+    for (const field of UPDATABLE_WORKFLOW_FIELDS) {
+      if (req.body && req.body[field] !== undefined) {
+        safeUpdate[field] = req.body[field];
+      }
+    }
+
+    if (Object.keys(safeUpdate).length === 0) {
+      return next(
+        new ApiError(
+          422,
+          "At least one field must be provided to update (name, description, condition, action, webhookUrl, or isActive)"
+        )
+      );
+    }
 
     if (typeof safeUpdate.webhookUrl === "string" && safeUpdate.webhookUrl.trim() !== "") {
       try {
@@ -149,7 +171,7 @@ export const updateWorkflow = async (req, res, next) => {
     // - The attacker cannot tell whether the workflow exists at all.
     const workflow = await Workflow.findOneAndUpdate(
       { _id: workflowId, userId }, // ← ownership enforced here
-      safeUpdate,
+      { $set: safeUpdate },
       { new: true, runValidators: true }
     );
 

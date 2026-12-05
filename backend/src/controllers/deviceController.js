@@ -106,6 +106,8 @@ export const getDeviceById = async (req, res, next) => {
   }
 };
 
+const UPDATABLE_DEVICE_FIELDS = ["name", "deviceType", "location", "status"];
+
 // ─────────────────────────────────────────────
 // UPDATE DEVICE
 // ─────────────────────────────────────────────
@@ -114,17 +116,30 @@ export const updateDevice = async (req, res, next) => {
     const userId = req.user.userId;
     const deviceMongoId = req.params.id; // validated as 24-char hex by Zod
 
-    // Strip any fields that must never be changed via update.
-    // Zod's z.never() already blocks deviceId and userId from req.body,
-    // but we explicitly remove them here as a defence-in-depth measure.
-    const { deviceId: _d, userId: _u, ...safeUpdate } = req.body;
+    // Explicit allowlist of updatable fields — blocks deviceId, userId,
+    // MongoDB operators, and any unexpected properties.
+    const safeUpdate = {};
+    for (const field of UPDATABLE_DEVICE_FIELDS) {
+      if (req.body && req.body[field] !== undefined) {
+        safeUpdate[field] = req.body[field];
+      }
+    }
+
+    if (Object.keys(safeUpdate).length === 0) {
+      return next(
+        new ApiError(
+          422,
+          "At least one field must be provided to update (name, deviceType, location, or status)"
+        )
+      );
+    }
 
     // findOneAndUpdate with BOTH _id and userId:
     // - Matches → updates and returns the new document.
     // - No match (wrong id OR wrong owner) → returns null → 404.
     const device = await Device.findOneAndUpdate(
       { _id: deviceMongoId, userId }, // ← ownership enforced here
-      safeUpdate,
+      { $set: safeUpdate },
       {
         new: true,          // return the updated document, not the old one
         runValidators: true, // run Mongoose schema validators on the update

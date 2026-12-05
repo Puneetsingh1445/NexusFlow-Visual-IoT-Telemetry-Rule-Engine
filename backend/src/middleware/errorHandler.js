@@ -94,6 +94,26 @@ const errorHandler = (err, req, res, next) => {
   }
 
   // ─────────────────────────────────────────────────────────────
+  // CASE 5b: Body-parser Payload Too Large / Malformed JSON
+  // ─────────────────────────────────────────────────────────────
+  if (err.type === "entity.too.large" || err.status === 413) {
+    return res.status(413).json({
+      success: false,
+      message: "Request payload is too large.",
+    });
+  }
+
+  if (
+    err.type === "entity.parse.failed" ||
+    (err instanceof SyntaxError && err.status === 400 && "body" in err)
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid JSON payload.",
+    });
+  }
+
+  // ─────────────────────────────────────────────────────────────
   // CASE 6: Everything else — unexpected server errors (bugs)
   // We log the full error stack but send a generic message to the
   // client so we never leak internal details.

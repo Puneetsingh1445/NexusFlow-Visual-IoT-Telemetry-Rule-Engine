@@ -14,6 +14,7 @@ const telemetrySchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true,
+      maxlength: 64,
       index: true,
     },
 
@@ -21,17 +22,29 @@ const telemetrySchema = new mongoose.Schema(
       type: Number,
       min: -100,
       max: 200,
+      validate: {
+        validator: (v) => v === undefined || Number.isFinite(v),
+        message: "Temperature must be a finite number",
+      },
     },
 
     humidity: {
       type: Number,
       min: 0,
       max: 100,
+      validate: {
+        validator: (v) => v === undefined || Number.isFinite(v),
+        message: "Humidity must be a finite number",
+      },
     },
 
     pressure: {
       type: Number,
       min: 0,
+      validate: {
+        validator: (v) => v === undefined || Number.isFinite(v),
+        message: "Pressure must be a finite number",
+      },
     },
 
     timestamp: {

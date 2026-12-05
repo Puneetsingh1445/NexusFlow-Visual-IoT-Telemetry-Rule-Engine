@@ -12,10 +12,16 @@
 
 import z from "zod";
 import { validateWebhookUrl } from "../services/webhookService.js";
+import {
+  SENSOR_BOUNDS,
+  createFiniteNumberSchema,
+  deviceIdSchema,
+} from "./common.validators.js";
 
 const CONDITION_PARAMETERS = ["temperature", "humidity", "pressure"];
 const CONDITION_OPERATORS = ["greater_than", "less_than", "equal_to"];
 const WORKFLOW_ACTIONS = ["alert", "webhook"];
+const MAX_WEBHOOK_URL_LENGTH = 2048;
 
 const addSafeWebhookValidation = (data, ctx) => {
   if (typeof data.webhookUrl === "string" && data.webhookUrl.trim() !== "") {
@@ -31,22 +37,78 @@ const addSafeWebhookValidation = (data, ctx) => {
   }
 };
 
+const webhookUrlSchema = z
+  .string({ error: "Webhook URL must be a string" })
+  .trim()
+  .max(
+    MAX_WEBHOOK_URL_LENGTH,
+    `Webhook URL must not exceed ${MAX_WEBHOOK_URL_LENGTH} characters`
+  )
+  .pipe(
+    z
+      .url({ error: "Webhook URL must be a valid URL" })
+      .refine(
+        (val) => val.startsWith("https://"),
+        "Webhook URL must use HTTPS"
+      )
+  )
+  .optional()
+  .nullable();
+
 // ─────────────────────────────────────────────
 // CONDITION SUB-SCHEMA (reused in create + update)
 // ─────────────────────────────────────────────
-const conditionSchema = z.object({
-  parameter: z.enum(CONDITION_PARAMETERS, {
-    error: `Condition parameter must be one of: ${CONDITION_PARAMETERS.join(", ")}`,
-  }),
+const conditionSchema = z
+  .object({
+    parameter: z.enum(CONDITION_PARAMETERS, {
+      error: `Condition parameter must be one of: ${CONDITION_PARAMETERS.join(", ")}`,
+    }),
 
-  operator: z.enum(CONDITION_OPERATORS, {
-    error: `Operator must be one of: ${CONDITION_OPERATORS.join(", ")}`,
-  }),
+    operator: z.enum(CONDITION_OPERATORS, {
+      error: `Operator must be one of: ${CONDITION_OPERATORS.join(", ")}`,
+    }),
 
-  value: z.coerce
-    .number({ error: "Condition value must be a number" })
-    .finite("Condition value must be a finite number"),
-});
+    value: createFiniteNumberSchema({
+      typeError: "Condition value must be a number",
+      finiteError: "Condition value must be a finite number",
+    }),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    const bounds = SENSOR_BOUNDS[data.parameter];
+    if (!bounds) return;
+
+    if (bounds.min !== undefined && data.value < bounds.min) {
+      const unitSuffix =
+        data.parameter === "temperature"
+          ? "°C"
+          : data.parameter === "humidity"
+            ? "%"
+            : "";
+      ctx.addIssue({
+        code: "custom",
+        path: ["value"],
+        message:
+          data.parameter === "pressure"
+            ? "Pressure condition value cannot be negative"
+            : `Condition value for ${data.parameter} cannot be below ${bounds.min}${unitSuffix}`,
+      });
+    }
+
+    if (bounds.max !== undefined && data.value > bounds.max) {
+      const unitSuffix =
+        data.parameter === "temperature"
+          ? "°C"
+          : data.parameter === "humidity"
+            ? "%"
+            : "";
+      ctx.addIssue({
+        code: "custom",
+        path: ["value"],
+        message: `Condition value for ${data.parameter} cannot exceed ${bounds.max}${unitSuffix}`,
+      });
+    }
+  });
 
 // ─────────────────────────────────────────────
 // CREATE WORKFLOW SCHEMA
@@ -60,17 +122,14 @@ export const createWorkflowSchema = z
       .max(100, "Workflow name must not exceed 100 characters"),
 
     description: z
-      .string()
+      .string({ error: "Description must be a string" })
       .trim()
       .max(500, "Description must not exceed 500 characters")
       .optional()
       .default(""),
 
     // The string deviceId (not MongoDB ObjectId) of the target device
-    deviceId: z
-      .string({ error: "Device ID must be a string" })
-      .trim()
-      .min(1, "Device ID is required"),
+    deviceId: deviceIdSchema,
 
     condition: conditionSchema,
 
@@ -79,17 +138,14 @@ export const createWorkflowSchema = z
     }),
 
     // Optional webhook URL — validated conditionally below
-    webhookUrl: z
-      .url({ error: "Webhook URL must be a valid URL" })
-      .refine(
-        (val) => val.startsWith("https://"),
-        "Webhook URL must use HTTPS"
-      )
-      .optional()
-      .nullable(),
+    webhookUrl: webhookUrlSchema,
 
-    isActive: z.boolean().optional().default(true),
+    isActive: z
+      .boolean({ error: "isActive must be a boolean" })
+      .optional()
+      .default(true),
   })
+  .strict()
   // Cross-field rule: if action is "webhook", webhookUrl must be provided
   .refine(
     (data) => {
@@ -112,38 +168,61 @@ export const createWorkflowSchema = z
 export const updateWorkflowSchema = z
   .object({
     name: z
-      .string()
+      .string({ error: "Workflow name must be a string" })
       .trim()
       .min(1, "Workflow name cannot be empty")
       .max(100, "Workflow name must not exceed 100 characters")
       .optional(),
 
     description: z
-      .string()
+      .string({ error: "Description must be a string" })
       .trim()
       .max(500, "Description must not exceed 500 characters")
       .optional(),
 
     condition: conditionSchema.optional(),
 
-    action: z.enum(WORKFLOW_ACTIONS).optional(),
+    action: z
+      .enum(WORKFLOW_ACTIONS, {
+        error: `Action must be one of: ${WORKFLOW_ACTIONS.join(", ")}`,
+      })
+      .optional(),
 
-    webhookUrl: z
-      .url({ error: "Webhook URL must be a valid URL" })
-      .refine(
-        (val) => val.startsWith("https://"),
-        "Webhook URL must use HTTPS"
-      )
-      .optional()
-      .nullable(),
+    webhookUrl: webhookUrlSchema,
 
-    isActive: z.boolean().optional(),
+    isActive: z
+      .boolean({ error: "isActive must be a boolean" })
+      .optional(),
 
-    // Explicitly BLOCK these fields — users must never be able to change
-    // deviceId or userId via the update endpoint
-    deviceId: z.never({ error: "Device ID cannot be changed after creation" }).optional(),
-    userId: z.never({ error: "Ownership cannot be changed" }).optional(),
+    // Explicitly BLOCK immutable/internal fields
+    deviceId: z
+      .never({ error: "Device ID cannot be changed after creation" })
+      .optional(),
+    userId: z
+      .never({ error: "Ownership cannot be changed" })
+      .optional(),
+    isConditionActive: z
+      .never({ error: "Condition trigger state cannot be modified directly" })
+      .optional(),
   })
+  .strict()
+  .refine(
+    (data) => {
+      const allowed = [
+        "name",
+        "description",
+        "condition",
+        "action",
+        "webhookUrl",
+        "isActive",
+      ];
+      return allowed.some((key) => data[key] !== undefined);
+    },
+    {
+      message:
+        "At least one field must be provided to update (name, description, condition, action, webhookUrl, or isActive)",
+    }
+  )
   .refine(
     (data) => {
       if (data.action === "webhook") {

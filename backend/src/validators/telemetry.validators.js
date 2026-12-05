@@ -13,6 +13,11 @@
  */
 
 import z from "zod";
+import {
+  SENSOR_BOUNDS,
+  createFiniteNumberSchema,
+  deviceIdSchema,
+} from "./common.validators.js";
 
 // ─────────────────────────────────────────────
 // TELEMETRY CREATE SCHEMA
@@ -20,34 +25,54 @@ import z from "zod";
 export const createTelemetrySchema = z
   .object({
     // Device identifier (string, not MongoDB ObjectId)
-    deviceId: z
-      .string({ error: "Device ID must be a string" })
-      .trim()
-      .min(1, "Device ID is required"),
+    deviceId: deviceIdSchema,
 
-    // Temperature: physically realistic range –100°C to 200°C
-    temperature: z.coerce
-      .number({ error: "Temperature must be a number" })
-      .min(-100, "Temperature cannot be below -100°C")
-      .max(200, "Temperature cannot exceed 200°C")
-      .optional(),
+    // Temperature: physically realistic range -100°C to 200°C
+    temperature: createFiniteNumberSchema({
+      typeError: "Temperature must be a number",
+      finiteError: "Temperature must be a finite number",
+      min: SENSOR_BOUNDS.temperature.min,
+      minError: `Temperature cannot be below ${SENSOR_BOUNDS.temperature.min}°C`,
+      max: SENSOR_BOUNDS.temperature.max,
+      maxError: `Temperature cannot exceed ${SENSOR_BOUNDS.temperature.max}°C`,
+    }).optional(),
 
     // Humidity: 0% to 100%
-    humidity: z.coerce
-      .number({ error: "Humidity must be a number" })
-      .min(0, "Humidity cannot be below 0%")
-      .max(100, "Humidity cannot exceed 100%")
-      .optional(),
+    humidity: createFiniteNumberSchema({
+      typeError: "Humidity must be a number",
+      finiteError: "Humidity must be a finite number",
+      min: SENSOR_BOUNDS.humidity.min,
+      minError: `Humidity cannot be below ${SENSOR_BOUNDS.humidity.min}%`,
+      max: SENSOR_BOUNDS.humidity.max,
+      maxError: `Humidity cannot exceed ${SENSOR_BOUNDS.humidity.max}%`,
+    }).optional(),
 
-    // Pressure: must be a positive number (hPa or similar)
-    pressure: z.coerce
-      .number({ error: "Pressure must be a number" })
-      .min(0, "Pressure cannot be negative")
-      .optional(),
+    // Pressure: finite non-negative number (hPa)
+    pressure: createFiniteNumberSchema({
+      typeError: "Pressure must be a number",
+      finiteError: "Pressure must be a finite number",
+      min: SENSOR_BOUNDS.pressure.min,
+      minError: "Pressure cannot be negative",
+    }).optional(),
 
-    // Optional timestamp — if supplied, it must parse to a valid date
-    timestamp: z.coerce.date().optional(),
+    // Optional timestamp — rejects null, booleans, and oversized strings
+    timestamp: z
+      .union(
+        [
+          z
+            .string()
+            .trim()
+            .min(1, "Timestamp cannot be empty")
+            .max(64, "Timestamp must not exceed 64 characters"),
+          z.number().finite("Timestamp must be a finite number"),
+          z.date(),
+        ],
+        { error: "Timestamp must be a valid date string, epoch number, or Date" }
+      )
+      .pipe(z.coerce.date({ error: "Timestamp must be a valid date" }))
+      .optional(),
   })
+  .strict()
   // Cross-field rule: at least one sensor reading must be present
   .refine(
     (data) =>

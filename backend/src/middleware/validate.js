@@ -35,7 +35,15 @@ export const validate = (schema, source = "body") => {
     // This is important: Zod can transform values (e.g. trim strings, coerce numbers).
     // We write the cleaned data back to req[source] so controllers receive clean input.
     if (result.success) {
-      req[source] = result.data;
+      if (source === "query") {
+        Object.defineProperty(req, "query", {
+          value: result.data,
+          writable: true,
+          configurable: true,
+        });
+      } else {
+        req[source] = result.data;
+      }
       return next();
     }
 
@@ -43,7 +51,11 @@ export const validate = (schema, source = "body") => {
     // Zod v4 returns errors in result.error.issues
     const errors = result.error.issues.map((issue) => ({
       // "path" tells which field failed, e.g. ["condition", "value"]
-      field: issue.path.join(".") || "unknown",
+      field:
+        issue.path.join(".") ||
+        (Array.isArray(issue.keys) && issue.keys.length > 0
+          ? issue.keys.join(", ")
+          : "unknown"),
       message: issue.message,
     }));
 

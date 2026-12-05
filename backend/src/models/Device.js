@@ -14,6 +14,7 @@ const deviceSchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true,
+      maxlength: 100,
     },
 
     deviceId: {
@@ -21,6 +22,7 @@ const deviceSchema = new mongoose.Schema(
       required: true,
       unique: true,
       trim: true,
+      maxlength: 64,
     },
 
     deviceType: {
@@ -31,6 +33,8 @@ const deviceSchema = new mongoose.Schema(
 
     location: {
       type: String,
+      trim: true,
+      maxlength: 200,
       default: "Unknown",
     },
 

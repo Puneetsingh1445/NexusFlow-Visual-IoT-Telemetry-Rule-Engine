@@ -14,10 +14,13 @@ const workflowSchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true,
+      maxlength: 100,
     },
 
     description: {
       type: String,
+      trim: true,
+      maxlength: 500,
       default: "",
     },
 
@@ -25,6 +28,7 @@ const workflowSchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true,
+      maxlength: 64,
     },
 
     condition: {
@@ -41,6 +45,10 @@ const workflowSchema = new mongoose.Schema(
       value: {
         type: Number,
         required: true,
+        validate: {
+          validator: Number.isFinite,
+          message: "Condition value must be a finite number",
+        },
       },
     },
 
@@ -53,6 +61,7 @@ const workflowSchema = new mongoose.Schema(
     webhookUrl: {
       type: String,
       trim: true,
+      maxlength: 2048,
       default: null,
     },
 
