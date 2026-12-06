@@ -13,16 +13,56 @@
  *   and executeAction call are identical to the original.
  */
 
+import mongoose from "mongoose";
 import Workflow from "../models/Workflow.js";
 import evaluateCondition from "./ruleEngine.js";
 import executeAction from "./actionExecutor.js";
 
+const MONGO_OBJECT_ID_REGEX = /^[a-fA-F0-9]{24}$/;
+
+const normalizeValidUserId = (userId) => {
+  if (userId === undefined || userId === null) {
+    return null;
+  }
+
+  if (typeof userId === "string") {
+    const trimmed = userId.trim();
+    return MONGO_OBJECT_ID_REGEX.test(trimmed) ? trimmed : null;
+  }
+
+  if (
+    userId instanceof mongoose.Types.ObjectId ||
+    (typeof userId === "object" &&
+      userId._bsontype === "ObjectId" &&
+      MONGO_OBJECT_ID_REGEX.test(String(userId)))
+  ) {
+    return userId;
+  }
+
+  return null;
+};
+
 const evaluateWorkflows = async (reading, io = null) => {
   try {
+    if (!reading || typeof reading !== "object") {
+      throw new Error("Invalid telemetry reading payload");
+    }
+
+    if (typeof reading.deviceId !== "string" || reading.deviceId.trim() === "") {
+      throw new Error("Invalid or missing reading.deviceId");
+    }
+
+    const validUserId = normalizeValidUserId(reading.userId);
+    if (!validUserId) {
+      throw new Error(
+        "Invalid or missing reading.userId: a valid MongoDB ObjectId is required"
+      );
+    }
+
     // reading now contains: { deviceId, temperature, humidity, pressure, userId }
     const workflows = await Workflow.find({
-      deviceId: reading.deviceId,
-      userId: reading.userId, // ← only evaluate this user's workflows
+      deviceId: reading.deviceId.trim(),
+      userId: validUserId, // ← only evaluate this user's workflows
       isActive: true,
     });
 
@@ -77,7 +117,7 @@ const evaluateWorkflows = async (reading, io = null) => {
           matched: false,
           action: null,
           executed: false,
-          message: "Condition not matched. Workflow reset.",
+          message: "Condition is not matched. Workflow reset.",
         });
       }
     }
