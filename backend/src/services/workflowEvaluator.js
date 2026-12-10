@@ -117,7 +117,7 @@ const evaluateWorkflows = async (reading, io = null) => {
           matched: false,
           action: null,
           executed: false,
-          message: "Condition  not matched. Workflow reset.",
+          message: "Condition is not matched. Workflow reset.",
         });
       }
     }
