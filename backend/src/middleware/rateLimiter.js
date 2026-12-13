@@ -72,3 +72,15 @@ export const apiLimiter = createRateLimiter({
     isProduction ? 200 : 500
   ),
 });
+
+// Dedicated limiter for device API key generation and rotation
+export const deviceKeyLimiter = createRateLimiter({
+  windowMs: parsePositiveInt(
+    process.env.RATE_LIMIT_DEVICE_KEY_WINDOW_MS,
+    15 * 60 * 1000
+  ),
+  limit: parsePositiveInt(
+    process.env.RATE_LIMIT_DEVICE_KEY_MAX,
+    isProduction ? 15 : 30
+  ),
+});

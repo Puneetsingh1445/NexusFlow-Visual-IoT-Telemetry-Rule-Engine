@@ -30,21 +30,39 @@ async function runDefaultLimitsScenario() {
   const { default: User } = await import("./src/models/User.js");
   const { default: Alert } = await import("./src/models/Alert.js");
   const { default: Device } = await import("./src/models/Device.js");
+  const { generateDeviceApiKeyPair } = await import("./src/utils/deviceApiKey.js");
 
   const originalUserFindOne = User.findOne.bind(User);
   const originalAlertFind = Alert.find.bind(Alert);
   const originalDeviceFindOne = Device.findOne.bind(Device);
 
+  const validUserId = new mongoose.Types.ObjectId().toString();
+  const { rawKey: deviceApiKey, keyHash: deviceKeyHash } = generateDeviceApiKeyPair();
+
   User.findOne = () => ({ select: async () => null });
   Alert.find = () => ({ sort: async () => [] });
-  Device.findOne = async () => null;
+  Device.findOne = (query) => {
+    const matched =
+      query?.apiKeyHash === deviceKeyHash
+        ? {
+            _id: new mongoose.Types.ObjectId().toString(),
+            deviceId: "DEV_001",
+            name: "Rate Limit Device",
+            userId: validUserId,
+            apiKeyHash: deviceKeyHash,
+          }
+        : null;
+    const promise = Promise.resolve(matched);
+    promise.select = async () => matched;
+    return promise;
+  };
 
   const server = http.createServer(app);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address();
   const baseUrl = `http://127.0.0.1:${port}`;
   const validToken = jwt.sign(
-    { userId: new mongoose.Types.ObjectId().toString(), role: "user" },
+    { userId: validUserId, role: "user" },
     process.env.JWT_SECRET,
     { expiresIn: "1h" }
   );
@@ -115,7 +133,7 @@ async function runDefaultLimitsScenario() {
         `${baseUrl}/api/telemetry`,
         { deviceId: "DEV_001", temperature: 25 },
         {
-          headers: { Authorization: `Bearer ${validToken}` },
+          headers: { "x-api-key": deviceApiKey },
           validateStatus: () => true,
         }
       );
@@ -145,18 +163,36 @@ async function runCustomThresholdsScenario() {
   const { default: app } = await import("./src/app.js");
   const { default: Alert } = await import("./src/models/Alert.js");
   const { default: Device } = await import("./src/models/Device.js");
+  const { generateDeviceApiKeyPair } = await import("./src/utils/deviceApiKey.js");
 
   const originalAlertFind = Alert.find.bind(Alert);
   const originalDeviceFindOne = Device.findOne.bind(Device);
+  const validUserId = new mongoose.Types.ObjectId().toString();
+  const { rawKey: deviceApiKey, keyHash: deviceKeyHash } = generateDeviceApiKeyPair();
+
   Alert.find = () => ({ sort: async () => [] });
-  Device.findOne = async () => null;
+  Device.findOne = (query) => {
+    const matched =
+      query?.apiKeyHash === deviceKeyHash
+        ? {
+            _id: new mongoose.Types.ObjectId().toString(),
+            deviceId: "DEV_IOT_1",
+            name: "Rate Limit IoT Device",
+            userId: validUserId,
+            apiKeyHash: deviceKeyHash,
+          }
+        : null;
+    const promise = Promise.resolve(matched);
+    promise.select = async () => matched;
+    return promise;
+  };
 
   const server = http.createServer(app);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address();
   const baseUrl = `http://127.0.0.1:${port}`;
   const validToken = jwt.sign(
-    { userId: new mongoose.Types.ObjectId().toString(), role: "user" },
+    { userId: validUserId, role: "user" },
     process.env.JWT_SECRET,
     { expiresIn: "1h" }
   );
@@ -200,7 +236,7 @@ async function runCustomThresholdsScenario() {
           `${baseUrl}/api/telemetry`,
           { deviceId: "DEV_IOT_1", temperature: 22.5 },
           {
-            headers: { Authorization: `Bearer ${validToken}` },
+            headers: { "x-api-key": deviceApiKey },
             validateStatus: () => true,
           }
         );
@@ -211,7 +247,7 @@ async function runCustomThresholdsScenario() {
         `${baseUrl}/api/telemetry`,
         { deviceId: "DEV_IOT_1", temperature: 22.5 },
         {
-          headers: { Authorization: `Bearer ${validToken}` },
+          headers: { "x-api-key": deviceApiKey },
           validateStatus: () => true,
         }
       );

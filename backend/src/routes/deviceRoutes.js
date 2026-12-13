@@ -28,8 +28,10 @@ import {
   getDeviceById,
   updateDevice,
   deleteDevice,
+  generateDeviceApiKey,
 } from "../controllers/deviceController.js";
 import { validate } from "../middleware/validate.js";
+import { deviceKeyLimiter } from "../middleware/rateLimiter.js";
 import { createDeviceSchema, updateDeviceSchema } from "../validators/device.validators.js";
 import { mongoIdParamSchema } from "../validators/alert.validators.js";
 
@@ -55,5 +57,13 @@ router.put(
 
 // DELETE /api/devices/:id — Delete a device (validate :id only — no body needed)
 router.delete("/:id", validate(mongoIdParamSchema, "params"), deleteDevice);
+
+// POST /api/devices/:id/api-key — Generate or rotate the device's API key
+router.post(
+  "/:id/api-key",
+  deviceKeyLimiter,
+  validate(mongoIdParamSchema, "params"),
+  generateDeviceApiKey
+);
 
 export default router;

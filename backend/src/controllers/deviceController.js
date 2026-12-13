@@ -18,6 +18,7 @@
 
 import Device from "../models/Device.js";
 import ApiError from "../errors/ApiError.js";
+import { generateDeviceApiKeyPair } from "../utils/deviceApiKey.js";
 
 // ─────────────────────────────────────────────
 // CREATE DEVICE
@@ -183,6 +184,59 @@ export const deleteDevice = async (req, res, next) => {
       message: "Device deleted successfully",
     });
 
+  } catch (error) {
+    return next(error);
+  }
+};
+
+// ─────────────────────────────────────────────
+// GENERATE OR ROTATE DEVICE API KEY
+// ─────────────────────────────────────────────
+export const generateDeviceApiKey = async (req, res, next) => {
+  try {
+    const userId = req.user.userId;
+    const deviceMongoId = req.params.id; // validated as 24-char hex by Zod
+
+    const existingDevice = await Device.findOne({ _id: deviceMongoId, userId });
+    if (!existingDevice) {
+      return next(new ApiError(404, "Device not found"));
+    }
+
+    const rotated = Boolean(existingDevice.apiKeyCreatedAt || existingDevice.apiKeyPrefix);
+    const { rawKey, keyHash, keyPrefix } = generateDeviceApiKeyPair();
+
+    const updatedDevice = await Device.findOneAndUpdate(
+      { _id: deviceMongoId, userId },
+      {
+        $set: {
+          apiKeyHash: keyHash,
+          apiKeyPrefix: keyPrefix,
+          apiKeyCreatedAt: new Date(),
+        },
+      },
+      { new: true }
+    );
+
+    if (!updatedDevice) {
+      return next(new ApiError(404, "Device not found"));
+    }
+
+    // Raw key is returned only once here; only its SHA-256 hash is stored in MongoDB
+    return res.status(200).json({
+      success: true,
+      message: rotated
+        ? "Device API key rotated successfully. Copy it now; it will not be shown again."
+        : "Device API key generated successfully. Copy it now; it will not be shown again.",
+      data: {
+        _id: updatedDevice._id,
+        deviceId: updatedDevice.deviceId,
+        name: updatedDevice.name,
+        apiKey: rawKey,
+        apiKeyPrefix: updatedDevice.apiKeyPrefix,
+        apiKeyCreatedAt: updatedDevice.apiKeyCreatedAt,
+        rotated,
+      },
+    });
   } catch (error) {
     return next(error);
   }

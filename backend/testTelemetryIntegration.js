@@ -1,0 +1,320 @@
+/**
+ * testTelemetryIntegration.js — Phase 3 Telemetry Integration & Security Test Suite
+ *
+ * Usage (from backend/ folder):
+ *   node testTelemetryIntegration.js
+ *
+ * Self-contained: starts the real Express + Socket.IO server (`httpServer`, `io`)
+ * and verifies device API key authentication on POST /api/telemetry,
+ * JWT authentication on GET /api/telemetry/:deviceId, device status/lastSeen updates,
+ * workflowEvaluator execution, and Socket.IO newAlert delivery.
+ */
+
+import "dotenv/config";
+import assert from "node:assert/strict";
+import axios from "axios";
+import jwt from "jsonwebtoken";
+import mongoose from "mongoose";
+import { io as createClient } from "socket.io-client";
+
+if (!process.env.JWT_SECRET) {
+  process.env.JWT_SECRET = "nexusflow-telemetry-integration-test-secret-123";
+}
+
+const { httpServer, io } = await import("./src/server.js");
+const { default: Device } = await import("./src/models/Device.js");
+const { default: Telemetry } = await import("./src/models/Telemetry.js");
+const { default: Workflow } = await import("./src/models/Workflow.js");
+const { default: Alert } = await import("./src/models/Alert.js");
+const { generateDeviceApiKeyPair } = await import("./src/utils/deviceApiKey.js");
+
+let passed = 0;
+let failed = 0;
+
+async function runTest(label, fn) {
+  try {
+    await fn();
+    console.log(`  PASS  ${label}`);
+    passed++;
+  } catch (err) {
+    console.error(`  FAIL  ${label}\n        -> ${err?.message || err}`);
+    failed++;
+  }
+}
+
+async function main() {
+  const USER_A = new mongoose.Types.ObjectId().toString();
+  const USER_B = new mongoose.Types.ObjectId().toString();
+  const DEVICE_MONGO_ID = new mongoose.Types.ObjectId().toString();
+
+  const tokenA = jwt.sign({ userId: USER_A, role: "user" }, process.env.JWT_SECRET, {
+    expiresIn: "1h",
+  });
+  const tokenB = jwt.sign({ userId: USER_B, role: "user" }, process.env.JWT_SECRET, {
+    expiresIn: "1h",
+  });
+
+  const { rawKey: validDeviceKey, keyHash: validDeviceKeyHash } =
+    generateDeviceApiKeyPair();
+
+  const deviceRecord = {
+    _id: DEVICE_MONGO_ID,
+    userId: USER_A,
+    name: "ESP32 DHT22 Sensor",
+    deviceId: "esp32-dht22-001",
+    deviceType: "other",
+    location: "Wokwi Virtual Lab",
+    status: "offline",
+    lastSeen: null,
+    apiKeyHash: validDeviceKeyHash,
+    save: async function () {
+      return this;
+    },
+  };
+
+  const telemetryStore = [];
+  const workflowRecord = {
+    _id: new mongoose.Types.ObjectId().toString(),
+    userId: USER_A,
+    name: "High Temp ESP32",
+    deviceId: "esp32-dht22-001",
+    condition: { parameter: "temperature", operator: "greater_than", value: 30 },
+    action: "alert",
+    isActive: true,
+    isConditionActive: false,
+    save: async function () {
+      return this;
+    },
+  };
+
+  const origDeviceFindOne = Device.findOne.bind(Device);
+  const origTelemetryCreate = Telemetry.create.bind(Telemetry);
+  const origTelemetryFind = Telemetry.find.bind(Telemetry);
+  const origWorkflowFind = Workflow.find.bind(Workflow);
+  const origAlertCreate = Alert.create.bind(Alert);
+
+  Device.findOne = (query) => {
+    const matchByHash = query?.apiKeyHash && query.apiKeyHash === deviceRecord.apiKeyHash;
+    const matchByOwner =
+      query?.deviceId === deviceRecord.deviceId &&
+      String(query?.userId) === String(deviceRecord.userId);
+    const matched = matchByHash || matchByOwner ? deviceRecord : null;
+    const promise = Promise.resolve(matched);
+    promise.select = async () => matched;
+    return promise;
+  };
+
+  Telemetry.create = async (doc) => {
+    const created = {
+      _id: new mongoose.Types.ObjectId().toString(),
+      ...doc,
+      timestamp: new Date(),
+    };
+    telemetryStore.push(created);
+    return created;
+  };
+
+  Telemetry.find = (query) => ({
+    sort: () => ({
+      limit: async () =>
+        telemetryStore
+          .filter(
+            (t) =>
+              t.deviceId === query.deviceId &&
+              String(t.userId) === String(query.userId)
+          )
+          .slice()
+          .reverse(),
+    }),
+  });
+
+  Workflow.find = async (query) => {
+    if (
+      query.deviceId === workflowRecord.deviceId &&
+      String(query.userId) === String(workflowRecord.userId) &&
+      query.isActive
+    ) {
+      return [workflowRecord];
+    }
+    return [];
+  };
+
+  Alert.create = async (doc) => ({
+    _id: new mongoose.Types.ObjectId().toString(),
+    ...doc,
+    isRead: false,
+    createdAt: new Date().toISOString(),
+  });
+
+  await new Promise((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
+  const baseUrl = `http://127.0.0.1:${httpServer.address().port}`;
+  let socketA = null;
+
+  try {
+    console.log(`\nRunning Phase 3 Telemetry Integration Tests against ${baseUrl}\n`);
+
+    await runTest("1. POST /api/telemetry rejects missing API key with 401", async () => {
+      const res = await axios.post(
+        `${baseUrl}/api/telemetry`,
+        { deviceId: "esp32-dht22-001", temperature: 24.0, humidity: 40.0 },
+        { validateStatus: () => true }
+      );
+      assert.equal(res.status, 401);
+    });
+
+    await runTest("2. POST /api/telemetry rejects personal user JWT (no API key) with 401", async () => {
+      const res = await axios.post(
+        `${baseUrl}/api/telemetry`,
+        { deviceId: "esp32-dht22-001", temperature: 24.0, humidity: 40.0 },
+        {
+          headers: { Authorization: `Bearer ${tokenA}` },
+          validateStatus: () => true,
+        }
+      );
+      assert.equal(res.status, 401);
+    });
+
+    await runTest("3. POST /api/telemetry rejects invalid API key with 401", async () => {
+      const res = await axios.post(
+        `${baseUrl}/api/telemetry`,
+        { deviceId: "esp32-dht22-001", temperature: 24.0, humidity: 40.0 },
+        {
+          headers: { "x-api-key": generateDeviceApiKeyPair().rawKey },
+          validateStatus: () => true,
+        }
+      );
+      assert.equal(res.status, 401);
+    });
+
+    await runTest("4. POST /api/telemetry rejects mismatched deviceId with 403", async () => {
+      const res = await axios.post(
+        `${baseUrl}/api/telemetry`,
+        { deviceId: "other-device-999", temperature: 24.0, humidity: 40.0 },
+        {
+          headers: { "x-api-key": validDeviceKey },
+          validateStatus: () => true,
+        }
+      );
+      assert.equal(res.status, 403);
+    });
+
+    await runTest("5. POST /api/telemetry rejects userId in body and invalid sensor bounds with 422", async () => {
+      const withUserId = await axios.post(
+        `${baseUrl}/api/telemetry`,
+        { deviceId: "esp32-dht22-001", temperature: 24.0, userId: USER_B },
+        {
+          headers: { "x-api-key": validDeviceKey },
+          validateStatus: () => true,
+        }
+      );
+      assert.equal(withUserId.status, 422);
+
+      const badTemp = await axios.post(
+        `${baseUrl}/api/telemetry`,
+        { deviceId: "esp32-dht22-001", temperature: 250, humidity: 40.0 },
+        {
+          headers: { "x-api-key": validDeviceKey },
+          validateStatus: () => true,
+        }
+      );
+      assert.equal(badTemp.status, 422);
+
+      const badHumidity = await axios.post(
+        `${baseUrl}/api/telemetry`,
+        { deviceId: "esp32-dht22-001", temperature: 24.0, humidity: 120 },
+        {
+          headers: { "x-api-key": validDeviceKey },
+          validateStatus: () => true,
+        }
+      );
+      assert.equal(badHumidity.status, 422);
+    });
+
+    await runTest("6. Valid device API key saves telemetry, updates status/lastSeen, evaluates workflow, and emits Socket.IO alert", async () => {
+      socketA = createClient(baseUrl, {
+        auth: { token: tokenA },
+        reconnection: false,
+        timeout: 3000,
+      });
+
+      await new Promise((resolve, reject) => {
+        socketA.on("connect", resolve);
+        socketA.on("connect_error", reject);
+      });
+
+      // Normal reading (24°C) — saves telemetry, marks device online, does not trigger (>30)
+      const normalRes = await axios.post(
+        `${baseUrl}/api/telemetry`,
+        { deviceId: "esp32-dht22-001", temperature: 24.0, humidity: 40.0 },
+        { headers: { "x-api-key": validDeviceKey } }
+      );
+      assert.equal(normalRes.status, 201);
+      assert.equal(normalRes.data.success, true);
+      assert.equal(String(normalRes.data.data.userId), USER_A);
+      assert.equal(deviceRecord.status, "online");
+      assert.ok(deviceRecord.lastSeen instanceof Date);
+      assert.equal(normalRes.data.workflowResults[0].matched, false);
+
+      // High temp reading (35°C) — triggers workflow alert over Socket.IO
+      const alertPromise = new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("Timed out waiting for newAlert")), 2000);
+        socketA.once("newAlert", (alert) => {
+          clearTimeout(timer);
+          resolve(alert);
+        });
+      });
+
+      const highRes = await axios.post(
+        `${baseUrl}/api/telemetry`,
+        { deviceId: "esp32-dht22-001", temperature: 35.0, humidity: 45.0 },
+        { headers: { "x-api-key": validDeviceKey } }
+      );
+      assert.equal(highRes.status, 201);
+      assert.equal(highRes.data.workflowResults[0].executed, true);
+
+      const receivedAlert = await alertPromise;
+      assert.equal(receivedAlert.deviceId, "esp32-dht22-001");
+      assert.equal(String(receivedAlert.userId), USER_A);
+    });
+
+    await runTest("7. GET /api/telemetry/:deviceId enforces JWT auth (rejects API key / unauthenticated) and returns user-scoped data", async () => {
+      const noJwt = await axios.get(`${baseUrl}/api/telemetry/esp32-dht22-001`, {
+        headers: { "x-api-key": validDeviceKey },
+        validateStatus: () => true,
+      });
+      assert.equal(noJwt.status, 401);
+
+      const ownerGet = await axios.get(`${baseUrl}/api/telemetry/esp32-dht22-001`, {
+        headers: { Authorization: `Bearer ${tokenA}` },
+      });
+      assert.equal(ownerGet.status, 200);
+      assert.equal(ownerGet.data.count, 2);
+
+      const otherUserGet = await axios.get(`${baseUrl}/api/telemetry/esp32-dht22-001`, {
+        headers: { Authorization: `Bearer ${tokenB}` },
+      });
+      assert.equal(otherUserGet.status, 200);
+      assert.equal(otherUserGet.data.count, 0);
+    });
+  } finally {
+    Device.findOne = origDeviceFindOne;
+    Telemetry.create = origTelemetryCreate;
+    Telemetry.find = origTelemetryFind;
+    Workflow.find = origWorkflowFind;
+    Alert.create = origAlertCreate;
+
+    if (socketA) socketA.close();
+    await new Promise((resolve) => io.close(resolve));
+    if (httpServer.listening) {
+      await new Promise((resolve) => httpServer.close(resolve));
+    }
+  }
+
+  console.log(`\nResults: ${passed} passed, ${failed} failed\n`);
+  if (failed > 0) process.exit(1);
+}
+
+main().catch((err) => {
+  console.error("Telemetry integration test runner crashed:", err);
+  process.exit(1);
+});

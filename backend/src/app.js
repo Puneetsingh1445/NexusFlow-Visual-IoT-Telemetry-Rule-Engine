@@ -88,10 +88,12 @@ app.get("/api/auth/me", apiLimiter, authMiddleware, (req, res) => {
 app.use("/api/devices", apiLimiter, authMiddleware, deviceRoutes);
 
 // ================================
-// TELEMETRY ROUTES  (protected — valid JWT required; rate limiters applied per-route)
+// TELEMETRY ROUTES
+// POST /api/telemetry           → authenticated via Device API Key (deviceAuthMiddleware)
+// GET  /api/telemetry/:deviceId → authenticated via User JWT (authMiddleware)
 // ================================
 
-app.use("/api/telemetry", authMiddleware, telemetryRoutes);
+app.use("/api/telemetry", telemetryRoutes);
 
 // ================================
 // WORKFLOW ROUTES  (protected — valid JWT required)

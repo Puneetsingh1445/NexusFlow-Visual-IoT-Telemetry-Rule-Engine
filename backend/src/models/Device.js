@@ -48,9 +48,47 @@ const deviceSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+
+    // SHA-256 hash of the device API key (never returned in queries or JSON)
+    apiKeyHash: {
+      type: String,
+      select: false,
+    },
+
+    // Safe non-secret prefix (e.g. "nf_dev_a1b2c3d4") for identifying an active key in UI
+    apiKeyPrefix: {
+      type: String,
+      default: null,
+    },
+
+    apiKeyCreatedAt: {
+      type: Date,
+      default: null,
+    },
   },
   {
     timestamps: true,
+    toJSON: {
+      transform: (_doc, ret) => {
+        delete ret.apiKeyHash;
+        return ret;
+      },
+    },
+    toObject: {
+      transform: (_doc, ret) => {
+        delete ret.apiKeyHash;
+        return ret;
+      },
+    },
+  }
+);
+
+// Ensure non-null apiKeyHash values are globally unique while allowing devices without a key
+deviceSchema.index(
+  { apiKeyHash: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { apiKeyHash: { $type: "string" } },
   }
 );
 

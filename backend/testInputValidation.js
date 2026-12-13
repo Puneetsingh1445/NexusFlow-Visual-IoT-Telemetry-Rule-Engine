@@ -30,6 +30,7 @@ const { default: User } = await import("./src/models/User.js");
 const { createTelemetrySchema } = await import(
   "./src/validators/telemetry.validators.js"
 );
+const { generateDeviceApiKeyPair } = await import("./src/utils/deviceApiKey.js");
 const {
   createWorkflowSchema,
   updateWorkflowSchema,
@@ -90,21 +91,31 @@ async function main() {
   let capturedWorkflowUpdateArgs = null;
   let capturedDeviceUpdateArgs = null;
 
+  const { rawKey: deviceApiKeyA, keyHash: deviceKeyHashA } = generateDeviceApiKeyPair();
+
   User.findOne = async () => null;
-  Device.findOne = async ({ deviceId, userId }) => {
-    if (userId === USER_A && deviceId === "DEV_A_01") {
-      return {
-        _id: ownedDeviceMongoId,
-        deviceId: "DEV_A_01",
-        userId: USER_A,
-        status: "offline",
-        lastSeen: null,
-        save: async function () {
-          return this;
-        },
-      };
-    }
-    return null;
+  Device.findOne = (query) => {
+    const isAuthLookup = query.apiKeyHash === deviceKeyHashA;
+    const isOwnerLookup = query.userId === USER_A && query.deviceId === "DEV_A_01";
+    const matchedDevice =
+      isAuthLookup || isOwnerLookup
+        ? {
+            _id: ownedDeviceMongoId,
+            deviceId: "DEV_A_01",
+            name: "Sensor A",
+            userId: USER_A,
+            apiKeyHash: deviceKeyHashA,
+            status: "offline",
+            lastSeen: null,
+            save: async function () {
+              return this;
+            },
+          }
+        : null;
+
+    const promise = Promise.resolve(matchedDevice);
+    promise.select = async () => matchedDevice;
+    return promise;
   };
   Device.findOneAndUpdate = async (filter, update, options) => {
     capturedDeviceUpdateArgs = { filter, update, options };
@@ -224,7 +235,7 @@ async function main() {
 
       for (const payload of invalidPayloads) {
         const res = await request("POST", "/api/telemetry", payload, {
-          Authorization: `Bearer ${tokenA}`,
+          "x-api-key": deviceApiKeyA,
         });
         assert.equal(res.status, 422, `Expected 422 for ${JSON.stringify(payload)}, got ${res.status}`);
         assert.equal(res.data.success, false);
@@ -236,7 +247,7 @@ async function main() {
         "POST",
         "/api/telemetry",
         { deviceId: "DEV_A_01", temperature: "-100", humidity: 100, pressure: 25000 },
-        { Authorization: `Bearer ${tokenA}` }
+        { "x-api-key": deviceApiKeyA }
       );
       assert.equal(validRes.status, 201);
       assert.equal(validRes.data.success, true);
@@ -354,13 +365,19 @@ async function main() {
         });
         assert.equal(r2.status, 422, `GET /api/alerts/device/${badDevId}`);
 
+        assert.equal(
+          createTelemetrySchema.safeParse({ deviceId: badDevId, temperature: 25 }).success,
+          false,
+          `createTelemetrySchema deviceId=${badDevId}`
+        );
+
         const r3 = await request(
           "POST",
           "/api/telemetry",
           { deviceId: badDevId, temperature: 25 },
-          { Authorization: `Bearer ${tokenA}` }
+          { "x-api-key": deviceApiKeyA }
         );
-        assert.equal(r3.status, 422, `POST /api/telemetry deviceId=${badDevId}`);
+        assert.equal(r3.status, 403, `POST /api/telemetry mismatched deviceId=${badDevId}`);
 
         const r4 = await request(
           "POST",
@@ -431,7 +448,7 @@ async function main() {
       });
       const bigRes = await axios.post(`${baseUrl}/api/telemetry`, bigBody, {
         headers: {
-          Authorization: `Bearer ${tokenA}`,
+          "x-api-key": deviceApiKeyA,
           "Content-Type": "application/json",
         },
         validateStatus: () => true,
@@ -441,7 +458,7 @@ async function main() {
 
       const badJsonRes = await axios.post(`${baseUrl}/api/telemetry`, '{"bad":', {
         headers: {
-          Authorization: `Bearer ${tokenA}`,
+          "x-api-key": deviceApiKeyA,
           "Content-Type": "application/json",
         },
         validateStatus: () => true,
@@ -491,7 +508,7 @@ async function main() {
         "POST",
         "/api/telemetry",
         { deviceId: "DEV_A_01", temperature: 25, userId: USER_B },
-        { Authorization: `Bearer ${tokenA}` }
+        { "x-api-key": deviceApiKeyA }
       );
       assert.equal(unknownTelemetry.status, 422);
 

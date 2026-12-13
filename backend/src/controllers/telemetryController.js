@@ -28,11 +28,24 @@ export const createTelemetry = async (req, res, next) => {
   try {
     // req.body is already validated by createTelemetrySchema
     const { deviceId, temperature, humidity, pressure } = req.body;
-    const userId = req.user.userId;
 
-    // Verify the device exists AND belongs to this user
-    // This prevents User B from posting telemetry to User A's device
-    const device = await Device.findOne({ deviceId, userId });
+    // Trusted device context attached by deviceAuthMiddleware (resolved from MongoDB)
+    const authenticatedDevice = req.device;
+    if (!authenticatedDevice || !authenticatedDevice.userId || !authenticatedDevice.deviceId) {
+      return next(new ApiError(401, "Device authentication is required."));
+    }
+
+    // Defense-in-depth: ensure the submitted deviceId matches the authenticated device
+    if (deviceId !== authenticatedDevice.deviceId) {
+      return next(
+        new ApiError(403, "Device API key is not authorized for the specified deviceId.")
+      );
+    }
+
+    const userId = authenticatedDevice.userId;
+
+    // Load the authenticated device record to update its online status and lastSeen
+    const device = await Device.findOne({ deviceId: authenticatedDevice.deviceId, userId });
 
     if (!device) {
       return next(
@@ -43,7 +56,7 @@ export const createTelemetry = async (req, res, next) => {
       );
     }
 
-    // Save telemetry — include userId for direct filtering later
+    // Save telemetry — include userId resolved from the authenticated device record
     const telemetry = await Telemetry.create({
       deviceId,
       temperature,
