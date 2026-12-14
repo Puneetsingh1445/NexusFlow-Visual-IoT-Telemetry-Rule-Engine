@@ -30,7 +30,7 @@ export const createTelemetrySchema = z
     // Temperature: physically realistic range -100°C to 200°C
     temperature: createFiniteNumberSchema({
       typeError: "Temperature must be a number",
-      finiteError: "Temperature must be a finite number",
+      finiteError: "Temperature must be  finite number",
       min: SENSOR_BOUNDS.temperature.min,
       minError: `Temperature cannot be below ${SENSOR_BOUNDS.temperature.min}°C`,
       max: SENSOR_BOUNDS.temperature.max,
