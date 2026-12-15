@@ -1,13 +1,14 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { deviceService } from '../services/deviceService'
 import { alertService } from '../services/alertService'
 import { workflowService } from '../services/workflowService'
+import { telemetryService } from '../services/telemetryService'
 import { useAuth } from '../context/AuthContext'
+import { useSocket } from '../context/SocketContext'
 import {
   Cpu, Bell, Zap, Activity,
-  TrendingUp, AlertTriangle, CheckCircle, Clock,
-  ArrowRight, Wifi, WifiOff,
+  CheckCircle, ArrowRight, Wifi,
 } from 'lucide-react'
 
 function StatCard({ icon: Icon, label, value, sub, color = 'primary' }) {
@@ -34,12 +35,17 @@ function StatCard({ icon: Icon, label, value, sub, color = 'primary' }) {
 
 export default function Dashboard() {
   const { user } = useAuth()
+  const { socket, connected } = useSocket()
   const [devices, setDevices] = useState([])
   const [alerts, setAlerts] = useState([])
   const [workflows, setWorkflows] = useState([])
   const [loading, setLoading] = useState(true)
+  const [latestReadings, setLatestReadings] = useState({})
+  const [telemetryLoading, setTelemetryLoading] = useState(false)
+  const authorizedDeviceIds = useMemo(() => new Set(devices.map((device) => device.deviceId)), [devices])
 
   useEffect(() => {
+    let cancelled = false
     const load = async () => {
       try {
         const [dRes, aRes, wRes] = await Promise.allSettled([
@@ -47,15 +53,48 @@ export default function Dashboard() {
           alertService.getAllAlerts(),
           workflowService.getWorkflows(),
         ])
-        if (dRes.status === 'fulfilled') setDevices(dRes.value.data || [])
+        if (cancelled) return
+        if (dRes.status === 'fulfilled') {
+          const fetchedDevices = dRes.value.data || []
+          setDevices(fetchedDevices)
+          if (fetchedDevices.length > 0) {
+            setTelemetryLoading(true)
+            Promise.allSettled(fetchedDevices.map((device) =>
+              telemetryService.getDeviceTelemetry(device.deviceId)
+            )).then((results) => {
+              if (cancelled) return
+              const latest = {}
+              results.forEach((result, index) => {
+                const reading = result.status === 'fulfilled' ? result.value.data?.[0] : null
+                if (reading) latest[fetchedDevices[index].deviceId] = reading
+              })
+              setLatestReadings((previous) => mergeLatestReadings(previous, latest))
+            }).finally(() => {
+              if (!cancelled) setTelemetryLoading(false)
+            })
+          }
+        }
         if (aRes.status === 'fulfilled') setAlerts(aRes.value.data || [])
         if (wRes.status === 'fulfilled') setWorkflows(wRes.value.data || [])
       } finally {
-        setLoading(false)
+        if (!cancelled) setLoading(false)
       }
     }
     load()
+    return () => { cancelled = true }
   }, [])
+
+  useEffect(() => {
+    if (!socket || authorizedDeviceIds.size === 0) return undefined
+
+    const handleTelemetry = (reading) => {
+      if (!reading?.deviceId || !authorizedDeviceIds.has(reading.deviceId)) return
+      setLatestReadings((previous) => mergeLatestReadings(previous, { [reading.deviceId]: reading }))
+    }
+
+    socket.on('newTelemetry', handleTelemetry)
+    return () => socket.off('newTelemetry', handleTelemetry)
+  }, [socket, authorizedDeviceIds])
 
   const onlineDevices = devices.filter((d) => d.status === 'online').length
   const offlineDevices = devices.length - onlineDevices
@@ -98,6 +137,58 @@ export default function Dashboard() {
         <StatCard icon={Bell}          label="Unread Alerts"    value={unreadAlerts}         sub={`${alerts.length} total`}        color={unreadAlerts > 0 ? 'error' : 'success'} />
         <StatCard icon={Zap}           label="Active Workflows" value={activeWorkflows}      sub={`${workflows.length} total`}     color="secondary" />
       </div>
+
+      {/* Latest readings */}
+      <section className="bg-surface border border-outline/40 rounded-xl p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div className="flex items-center gap-2">
+            <Activity className="w-4 h-4 text-primary" />
+            <h2 className="text-title-md text-on-surface">Latest Sensor Readings</h2>
+          </div>
+          <span className="flex items-center gap-1.5 text-label-sm text-on-surface-variant">
+            <span className={`w-2 h-2 rounded-full ${connected ? 'bg-success' : 'bg-warning'}`} />
+            {connected ? 'Live updates connected' : 'Reconnecting to live updates…'}
+          </span>
+        </div>
+        {devices.length === 0 ? (
+          <p className="text-body-sm text-on-surface-variant">Register a device to see its latest sensor readings.</p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+            {devices.map((device) => {
+              const reading = latestReadings[device.deviceId]
+              return (
+                <div key={device.deviceId} className="rounded-lg bg-surface-container border border-outline/20 p-4">
+                  <p className="text-body-sm text-on-surface font-medium truncate">{device.name}</p>
+                  <p className="text-label-sm text-on-surface-variant font-mono truncate">{device.deviceId}</p>
+                  {reading ? (
+                    <>
+                      <div className="flex gap-5 mt-3">
+                        <div>
+                          <p className="text-label-sm text-on-surface-variant">Temperature</p>
+                          <p className="text-title-md text-warning font-semibold">{formatReading(reading.temperature, '°C')}</p>
+                        </div>
+                        <div>
+                          <p className="text-label-sm text-on-surface-variant">Humidity</p>
+                          <p className="text-title-md text-secondary font-semibold">{formatReading(reading.humidity, '%')}</p>
+                        </div>
+                      </div>
+                      {(reading.timestamp || reading.createdAt) && (
+                        <p className="text-label-sm text-on-surface-variant mt-2">
+                          Updated {new Date(reading.timestamp || reading.createdAt).toLocaleTimeString()}
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <p className="text-body-sm text-on-surface-variant mt-3">
+                      {telemetryLoading ? 'Loading latest reading…' : 'Waiting for telemetry'}
+                    </p>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </section>
 
       {/* Bottom row */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -193,4 +284,26 @@ function getTimeOfDay() {
   if (h < 12) return 'morning'
   if (h < 17) return 'afternoon'
   return 'evening'
+}
+
+function formatReading(value, unit) {
+  return value !== null && value !== undefined && Number.isFinite(Number(value))
+    ? `${value}${unit}`
+    : '—'
+}
+
+function readingTimestamp(reading) {
+  return Date.parse(reading?.timestamp || reading?.createdAt || '') || 0
+}
+
+function mergeLatestReadings(previous, incoming) {
+  let next = previous
+  for (const [deviceId, reading] of Object.entries(incoming)) {
+    if (!reading) continue
+    if (!previous[deviceId] || readingTimestamp(reading) >= readingTimestamp(previous[deviceId])) {
+      if (next === previous) next = { ...previous }
+      next[deviceId] = reading
+    }
+  }
+  return next
 }

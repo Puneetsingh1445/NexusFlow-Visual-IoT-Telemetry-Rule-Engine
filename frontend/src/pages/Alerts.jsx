@@ -1,14 +1,12 @@
 
 import { useState, useEffect, useCallback } from 'react'
-import { io } from 'socket.io-client'
 import { useAuth } from '../context/AuthContext'
+import { useSocket } from '../context/SocketContext'
 import { alertService } from '../services/alertService'
 import {
   Bell, Trash2, Eye, CheckCircle, AlertTriangle,
   AlertCircle, Info, RefreshCw,
 } from 'lucide-react'
-
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000'
 
 const SEVERITY_CONFIG = {
   low: { icon: Info, cls: 'text-info border-info/20 bg-info/10', label: 'Low' },
@@ -19,18 +17,17 @@ const SEVERITY_CONFIG = {
 
 export default function Alerts() {
   const { token } = useAuth()
+  const { socket, connected: socketConnected } = useSocket()
 
   const [alerts, setAlerts] = useState([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [filter, setFilter] = useState('all')
   const [toast, setToast] = useState('')
-  const [socketConnected, setSocketConnected] = useState(false)
-
-  const showToast = (msg) => {
+  const showToast = useCallback((msg) => {
     setToast(msg)
     setTimeout(() => setToast(''), 3000)
-  }
+  }, [])
 
   const fetchAlerts = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true)
@@ -45,45 +42,19 @@ export default function Alerts() {
       setLoading(false)
       setRefreshing(false)
     }
-  }, [])
+  }, [showToast])
 
   // Fetch existing alert history
   useEffect(() => {
     fetchAlerts()
   }, [fetchAlerts])
 
-  // Secure Socket.IO connection using the logged-in user's JWT
+  // Subscribe to the shared authenticated socket. The provider owns its lifecycle.
   useEffect(() => {
-    if (!token) {
-      setSocketConnected(false)
-      return
-    }
-
-    const socket = io(API_BASE_URL, {
-      auth: {
-        token,
-      },
-      transports: ['websocket', 'polling'],
-      reconnection: true,
-    })
-
-    socket.on('connect', () => {
-      console.log('NexusFlow Socket.IO connected:', socket.id)
-      setSocketConnected(true)
-    })
-
-    socket.on('connect_error', (error) => {
-      console.error('Socket connection error:', error.message)
-      setSocketConnected(false)
-    })
-
-    socket.on('disconnect', () => {
-      console.log('NexusFlow Socket.IO disconnected')
-      setSocketConnected(false)
-    })
+    if (!socket || !token) return undefined
 
     // Receive new alerts instantly
-    socket.on('newAlert', (newAlert) => {
+    const handleNewAlert = (newAlert) => {
       if (!newAlert?._id) return
 
       setAlerts((previousAlerts) => {
@@ -96,13 +67,11 @@ export default function Alerts() {
       })
 
       showToast('New alert received!')
-    })
-
-    return () => {
-      socket.disconnect()
-      setSocketConnected(false)
     }
-  }, [token])
+    socket.on('newAlert', handleNewAlert)
+
+    return () => socket.off('newAlert', handleNewAlert)
+  }, [socket, token, showToast])
 
   const handleMarkRead = async (id) => {
     try {
@@ -173,7 +142,7 @@ export default function Alerts() {
             }`} />
 
             <span className="text-label-sm text-on-surface-variant">
-              {socketConnected ? 'Live connection active' : 'Connecting to live alerts...'}
+              {socketConnected ? 'Live connection active' : socket ? 'Reconnecting to live alerts…' : 'Connecting to live alerts…'}
             </span>
           </div>
         </div>

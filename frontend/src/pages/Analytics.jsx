@@ -1,11 +1,11 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { deviceService } from '../services/deviceService'
 import { telemetryService } from '../services/telemetryService'
+import { useSocket } from '../context/SocketContext'
 import {
-  LineChart, Line, AreaChart, Area, XAxis, YAxis, CartesianGrid,
-  Tooltip, Legend, ResponsiveContainer,
+  AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from 'recharts'
-import { BarChart3, Cpu, RefreshCw, Loader2 } from 'lucide-react'
+import { BarChart3, Cpu, RefreshCw } from 'lucide-react'
 
 const SENSOR_CONFIG = {
   temperature: { color: '#F59E0B', label: 'Temperature (°C)', unit: '°C' },
@@ -36,53 +36,72 @@ export default function Analytics() {
   const [loadingDevices, setLoadingDevices] = useState(true)
   const [loadingTelemetry, setLoadingTelemetry] = useState(false)
   const [error, setError] = useState('')
+  const { socket, connected } = useSocket()
+  const authorizedDeviceIds = useMemo(() => new Set(devices.map((device) => device.deviceId)), [devices])
+  const requestIdRef = useRef(0)
 
   useEffect(() => {
+    let cancelled = false
     const fetchDevices = async () => {
       try {
         const data = await deviceService.getDevices()
         const devs = data.data || []
+        if (cancelled) return
         setDevices(devs)
         if (devs.length > 0) setSelectedDevice(devs[0].deviceId)
       } catch {
-        setError('Failed to load devices.')
+        if (!cancelled) setError('Failed to load devices.')
       } finally {
-        setLoadingDevices(false)
+        if (!cancelled) setLoadingDevices(false)
       }
     }
     fetchDevices()
+    return () => { cancelled = true }
   }, [])
 
-  useEffect(() => {
+  const fetchTelemetry = useCallback(async () => {
     if (!selectedDevice) return
-    fetchTelemetry()
-  }, [selectedDevice])
-
-  const fetchTelemetry = async () => {
-    if (!selectedDevice) return
+    const requestId = ++requestIdRef.current
+    const deviceId = selectedDevice
     setLoadingTelemetry(true)
     setError('')
     try {
-      const data = await telemetryService.getDeviceTelemetry(selectedDevice)
+      const data = await telemetryService.getDeviceTelemetry(deviceId)
       const raw = data.data || []
       // Normalize to chart-friendly format, most recent last
-      const chartData = [...raw]
-        .reverse()
-        .slice(-50)
-        .map((t) => ({
-          time: new Date(t.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          temperature: t.temperature ?? null,
-          humidity: t.humidity ?? null,
-          pressure: t.pressure ?? null,
-        }))
-      setTelemetry(chartData)
+      const chartData = raw.map((reading) => toChartPoint(reading, deviceId))
+      if (requestId !== requestIdRef.current) return
+      setTelemetry((current) => mergeChartRows([
+        ...chartData,
+        ...current.filter((reading) => reading.isLive && reading.deviceId === deviceId),
+      ]))
     } catch {
-      setError('Failed to load telemetry for this device.')
-      setTelemetry([])
+      if (requestId === requestIdRef.current) setError('Failed to load telemetry for this device.')
     } finally {
-      setLoadingTelemetry(false)
+      if (requestId === requestIdRef.current) setLoadingTelemetry(false)
     }
-  }
+  }, [selectedDevice])
+
+  useEffect(() => {
+    setTelemetry([])
+    if (selectedDevice) fetchTelemetry()
+  }, [selectedDevice, fetchTelemetry])
+
+  useEffect(() => {
+    if (!socket || !selectedDevice || !authorizedDeviceIds.has(selectedDevice)) return undefined
+
+    const handleTelemetry = (reading) => {
+      if (!reading?.deviceId || !authorizedDeviceIds.has(reading.deviceId)) return
+      if (reading.deviceId !== selectedDevice) return
+      setTelemetry((current) => mergeChartRows([
+        ...current,
+        toChartPoint(reading, reading.deviceId, true),
+      ]))
+    }
+
+    socket.on('newTelemetry', handleTelemetry)
+    return () => socket.off('newTelemetry', handleTelemetry)
+  }, [socket, selectedDevice, authorizedDeviceIds])
 
   // Compute stats
   const stats = {}
@@ -112,6 +131,12 @@ export default function Analytics() {
           <p className="text-body-md text-on-surface-variant mt-0.5">
             Sensor telemetry charts and statistics.
           </p>
+          <div className="flex items-center gap-2 mt-2">
+            <span className={`w-2 h-2 rounded-full ${connected ? 'bg-success' : 'bg-warning'}`} />
+            <span className="text-label-sm text-on-surface-variant">
+              {connected ? 'Live telemetry connected' : 'Reconnecting to live telemetry…'}
+            </span>
+          </div>
         </div>
         <div className="flex items-center gap-2">
           {/* Device selector */}
@@ -267,4 +292,37 @@ function ChartCard({ title, color, dataKey, unit, data }) {
       </ResponsiveContainer>
     </div>
   )
+}
+
+function toChartPoint(reading, deviceId, isLive = false) {
+  const timestamp = reading.timestamp || reading.createdAt || new Date().toISOString()
+  const date = new Date(timestamp)
+  return {
+    deviceId,
+    timestamp: Number.isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString(),
+    time: Number.isNaN(date.getTime())
+      ? 'Now'
+      : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+    temperature: reading.temperature ?? null,
+    humidity: reading.humidity ?? null,
+    pressure: reading.pressure ?? null,
+    ...(isLive ? { isLive: true } : {}),
+  }
+}
+
+function mergeChartRows(rows) {
+  const unique = new Map()
+  for (const reading of rows) {
+    const key = [
+      reading.deviceId,
+      reading.timestamp,
+      reading.temperature,
+      reading.humidity,
+      reading.pressure,
+    ].join('|')
+    unique.set(key, reading)
+  }
+  return [...unique.values()]
+    .sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp))
+    .slice(-50)
 }

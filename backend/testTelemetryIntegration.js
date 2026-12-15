@@ -7,7 +7,8 @@
  * Self-contained: starts the real Express + Socket.IO server (`httpServer`, `io`)
  * and verifies device API key authentication on POST /api/telemetry,
  * JWT authentication on GET /api/telemetry/:deviceId, device status/lastSeen updates,
- * workflowEvaluator execution, and Socket.IO newAlert delivery.
+ * workflowEvaluator execution, Socket.IO newTelemetry/newAlert delivery,
+ * and private-room isolation.
  */
 
 import "dotenv/config";
@@ -21,7 +22,7 @@ if (!process.env.JWT_SECRET) {
   process.env.JWT_SECRET = "nexusflow-telemetry-integration-test-secret-123";
 }
 
-const { httpServer, io } = await import("./src/server.js");
+const { app, httpServer, io } = await import("./src/server.js");
 const { default: Device } = await import("./src/models/Device.js");
 const { default: Telemetry } = await import("./src/models/Telemetry.js");
 const { default: Workflow } = await import("./src/models/Workflow.js");
@@ -73,6 +74,7 @@ async function main() {
   };
 
   const telemetryStore = [];
+  let failTelemetryInsert = false;
   const workflowRecord = {
     _id: new mongoose.Types.ObjectId().toString(),
     userId: USER_A,
@@ -105,6 +107,9 @@ async function main() {
   };
 
   Telemetry.create = async (doc) => {
+    if (failTelemetryInsert) {
+      throw new Error("Simulated telemetry persistence failure");
+    }
     const created = {
       _id: new mongoose.Types.ObjectId().toString(),
       ...doc,
@@ -149,6 +154,33 @@ async function main() {
   await new Promise((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
   const baseUrl = `http://127.0.0.1:${httpServer.address().port}`;
   let socketA = null;
+  let socketB = null;
+
+  const waitForSocketEvent = (socket, eventName, timeoutMs = 2000) =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        socket.off(eventName, handler);
+        reject(new Error(`Timed out waiting for ${eventName}`));
+      }, timeoutMs);
+      const handler = (payload) => {
+        clearTimeout(timer);
+        resolve(payload);
+      };
+      socket.once(eventName, handler);
+    });
+
+  const expectNoSocketEvent = (socket, eventName, durationMs = 300) =>
+    new Promise((resolve, reject) => {
+      const handler = () => {
+        clearTimeout(timer);
+        reject(new Error(`Unexpected ${eventName} event received`));
+      };
+      const timer = setTimeout(() => {
+        socket.off(eventName, handler);
+        resolve();
+      }, durationMs);
+      socket.once(eventName, handler);
+    });
 
   try {
     console.log(`\nRunning Phase 3 Telemetry Integration Tests against ${baseUrl}\n`);
@@ -241,11 +273,22 @@ async function main() {
         socketA.on("connect", resolve);
         socketA.on("connect_error", reject);
       });
+      socketB = createClient(baseUrl, {
+        auth: { token: tokenB },
+        reconnection: false,
+        timeout: 3000,
+      });
+      await new Promise((resolve, reject) => {
+        socketB.on("connect", resolve);
+        socketB.on("connect_error", reject);
+      });
 
       // Normal reading (24°C) — saves telemetry, marks device online, does not trigger (>30)
+      const telemetryA = waitForSocketEvent(socketA, "newTelemetry");
+      const noTelemetryB = expectNoSocketEvent(socketB, "newTelemetry");
       const normalRes = await axios.post(
         `${baseUrl}/api/telemetry`,
-        { deviceId: "esp32-dht22-001", temperature: 24.0, humidity: 40.0 },
+        { deviceId: "esp32-dht22-001", temperature: 24.0, humidity: 40.0, pressure: 1013.25 },
         { headers: { "x-api-key": validDeviceKey } }
       );
       assert.equal(normalRes.status, 201);
@@ -254,6 +297,16 @@ async function main() {
       assert.equal(deviceRecord.status, "online");
       assert.ok(deviceRecord.lastSeen instanceof Date);
       assert.equal(normalRes.data.workflowResults[0].matched, false);
+      const receivedTelemetry = await telemetryA;
+      await noTelemetryB;
+      assert.deepEqual(Object.keys(receivedTelemetry).sort(), [
+        "deviceId", "humidity", "pressure", "temperature", "timestamp",
+      ]);
+      assert.equal(receivedTelemetry.deviceId, "esp32-dht22-001");
+      assert.equal(receivedTelemetry.temperature, 24.0);
+      assert.equal(receivedTelemetry.humidity, 40.0);
+      assert.equal(receivedTelemetry.pressure, 1013.25);
+      assert.equal(typeof receivedTelemetry.timestamp, "string");
 
       // High temp reading (35°C) — triggers workflow alert over Socket.IO
       const alertPromise = new Promise((resolve, reject) => {
@@ -277,6 +330,42 @@ async function main() {
       assert.equal(String(receivedAlert.userId), USER_A);
     });
 
+    await runTest("6b. Telemetry persistence failure emits no newTelemetry event", async () => {
+      failTelemetryInsert = true;
+      const noTelemetryA = expectNoSocketEvent(socketA, "newTelemetry");
+      const noTelemetryB = expectNoSocketEvent(socketB, "newTelemetry");
+      try {
+        const res = await axios.post(
+          `${baseUrl}/api/telemetry`,
+          { deviceId: "esp32-dht22-001", temperature: 26.0, humidity: 42.0 },
+          {
+            headers: { "x-api-key": validDeviceKey },
+            validateStatus: () => true,
+          }
+        );
+        assert.equal(res.status, 500);
+        assert.equal(res.data.message, "An unexpected server error occurred. Please try again later.");
+      } finally {
+        failTelemetryInsert = false;
+      }
+      await Promise.all([noTelemetryA, noTelemetryB]);
+    });
+
+    await runTest("6c. Telemetry ingestion remains successful when Socket.IO is unavailable", async () => {
+      app.set("io", null);
+      try {
+        const res = await axios.post(
+          `${baseUrl}/api/telemetry`,
+          { deviceId: "esp32-dht22-001", temperature: 27.0, humidity: 43.0 },
+          { headers: { "x-api-key": validDeviceKey } }
+        );
+        assert.equal(res.status, 201);
+        assert.equal(res.data.message, "Telemetry received successfully");
+      } finally {
+        app.set("io", io);
+      }
+    });
+
     await runTest("7. GET /api/telemetry/:deviceId enforces JWT auth (rejects API key / unauthenticated) and returns user-scoped data", async () => {
       const noJwt = await axios.get(`${baseUrl}/api/telemetry/esp32-dht22-001`, {
         headers: { "x-api-key": validDeviceKey },
@@ -288,7 +377,7 @@ async function main() {
         headers: { Authorization: `Bearer ${tokenA}` },
       });
       assert.equal(ownerGet.status, 200);
-      assert.equal(ownerGet.data.count, 2);
+      assert.equal(ownerGet.data.count, 3);
 
       const otherUserGet = await axios.get(`${baseUrl}/api/telemetry/esp32-dht22-001`, {
         headers: { Authorization: `Bearer ${tokenB}` },
@@ -304,6 +393,7 @@ async function main() {
     Alert.create = origAlertCreate;
 
     if (socketA) socketA.close();
+    if (socketB) socketB.close();
     await new Promise((resolve) => io.close(resolve));
     if (httpServer.listening) {
       await new Promise((resolve) => httpServer.close(resolve));

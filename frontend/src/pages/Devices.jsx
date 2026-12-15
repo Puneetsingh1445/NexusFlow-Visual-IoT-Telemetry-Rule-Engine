@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { deviceService } from '../services/deviceService'
 import {
   Cpu, Plus, X, Loader2, AlertCircle, CheckCircle,
-  Wifi, WifiOff, MapPin, Tag, Clock,
+  Wifi, WifiOff, MapPin, Tag, Clock, KeyRound, Copy, Check,
 } from 'lucide-react'
 
 const DEVICE_TYPES = ['temperature', 'humidity', 'pressure', 'other']
@@ -29,6 +29,10 @@ export default function Devices() {
   const [formLoading, setFormLoading] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+  const [keyLoadingId, setKeyLoadingId] = useState('')
+  const [keyError, setKeyError] = useState('')
+  const [generatedKey, setGeneratedKey] = useState(null)
+  const [copied, setCopied] = useState(false)
 
   const loadDevices = async () => {
     try {
@@ -79,6 +83,39 @@ export default function Devices() {
     }
   }
 
+  const handleGenerateApiKey = async (device) => {
+    setKeyLoadingId(device._id)
+    setKeyError('')
+    setGeneratedKey(null)
+    setCopied(false)
+    try {
+      const result = await deviceService.generateApiKey(device._id)
+      // Keep the one-time secret only in component memory until the dialog is dismissed.
+      setGeneratedKey({ name: device.name, apiKey: result.data.apiKey, rotated: result.data.rotated })
+      setDevices((prev) => prev.map((item) => item._id === device._id
+        ? { ...item, apiKeyPrefix: result.data.apiKeyPrefix, apiKeyCreatedAt: result.data.apiKeyCreatedAt }
+        : item))
+    } catch (err) {
+      setKeyError(err?.response?.data?.message || err?.response?.data?.error || 'Failed to generate the device API key.')
+    } finally {
+      setKeyLoadingId('')
+    }
+  }
+
+  const closeKeyDialog = () => {
+    setGeneratedKey(null)
+    setCopied(false)
+  }
+
+  const copyApiKey = async () => {
+    try {
+      await navigator.clipboard.writeText(generatedKey.apiKey)
+      setCopied(true)
+    } catch {
+      setKeyError('Could not copy automatically. Select and copy the key manually.')
+    }
+  }
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -103,6 +140,42 @@ export default function Devices() {
         <div className="flex items-center gap-2 bg-success/10 border border-success/30 rounded-lg px-4 py-3">
           <CheckCircle className="w-4 h-4 text-success" />
           <p className="text-body-sm text-on-success-container">{success}</p>
+        </div>
+      )}
+
+      {keyError && !generatedKey && (
+        <div role="alert" className="flex items-start gap-2 bg-error-container border border-error/30 rounded-lg px-3 py-2.5">
+          <AlertCircle className="w-4 h-4 text-error mt-0.5 flex-shrink-0" />
+          <p className="text-body-sm text-on-error-container">{keyError}</p>
+          <button type="button" onClick={() => setKeyError('')} className="ml-auto text-on-error-container" aria-label="Dismiss error"><X className="w-4 h-4" /></button>
+        </div>
+      )}
+
+      {generatedKey && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60" role="dialog" aria-modal="true" aria-labelledby="api-key-title">
+          <div className="bg-surface border border-outline/40 rounded-xl w-full max-w-lg shadow-2xl">
+            <div className="flex items-center justify-between p-5 border-b border-outline/40">
+              <div>
+                <h2 id="api-key-title" className="text-title-lg text-on-surface">{generatedKey.rotated ? 'API Key Rotated' : 'API Key Generated'}</h2>
+                <p className="text-body-sm text-on-surface-variant mt-1">{generatedKey.name}</p>
+              </div>
+              <button onClick={closeKeyDialog} className="text-on-surface-variant hover:text-on-surface" aria-label="Close and hide API key"><X className="w-5 h-5" /></button>
+            </div>
+            <div className="p-5 space-y-4">
+              <div className="flex items-start gap-2 bg-warning-container border border-warning/30 rounded-lg px-3 py-2.5">
+                <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+                <p className="text-body-sm">Keep this key private. It will only be shown once. Copy and store it securely now; closing this window permanently hides it.</p>
+              </div>
+              <div className="flex gap-2">
+                <code className="min-w-0 flex-1 break-all rounded-lg bg-surface-container border border-outline/50 p-3 text-body-sm text-on-surface select-all">{generatedKey.apiKey}</code>
+                <button type="button" onClick={copyApiKey} className="shrink-0 self-start flex items-center gap-2 bg-primary hover:bg-primary-hover text-on-primary px-3 py-2.5 rounded-lg text-label-md font-semibold">
+                  {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}{copied ? 'Copied' : 'Copy'}
+                </button>
+              </div>
+              {keyError && <p role="alert" className="text-body-sm text-error">{keyError}</p>}
+              <button type="button" onClick={closeKeyDialog} className="w-full border border-outline/60 text-on-surface-variant hover:text-on-surface py-2.5 rounded-lg text-label-lg">I’ve saved the key</button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -169,7 +242,7 @@ export default function Devices() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {devices.map((device) => (
-            <DeviceCard key={device._id} device={device} />
+            <DeviceCard key={device._id} device={device} loading={keyLoadingId === device._id} onGenerateApiKey={handleGenerateApiKey} />
           ))}
         </div>
       )}
@@ -197,7 +270,7 @@ function Field({ label, name, value, onChange, placeholder, required, hint }) {
   )
 }
 
-function DeviceCard({ device }) {
+function DeviceCard({ device, loading, onGenerateApiKey }) {
   const isOnline = device.status === 'online'
   return (
     <div className="bg-surface border border-outline/40 rounded-xl p-5 hover:border-outline/60 transition-all">
@@ -231,6 +304,12 @@ function DeviceCard({ device }) {
             <span>Last seen {new Date(device.lastSeen).toLocaleString()}</span>
           </div>
         )}
+      </div>
+      <div className="mt-4 pt-4 border-t border-outline/30">
+        {device.apiKeyPrefix && <p className="text-label-sm text-on-surface-variant mb-2">Active key: <span className="font-mono">{device.apiKeyPrefix}…</span></p>}
+        <button type="button" onClick={() => onGenerateApiKey(device)} disabled={loading} className="w-full flex items-center justify-center gap-2 border border-outline/60 hover:border-primary/60 text-on-surface-variant hover:text-on-surface py-2 rounded-lg text-label-md transition-all disabled:opacity-60">
+          {loading ? <><Loader2 className="w-4 h-4 animate-spin" />{device.apiKeyPrefix ? 'Rotating…' : 'Generating…'}</> : <><KeyRound className="w-4 h-4" />{device.apiKeyPrefix ? 'Rotate API Key' : 'Generate API Key'}</>}
+        </button>
       </div>
     </div>
   )

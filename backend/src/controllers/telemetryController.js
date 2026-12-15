@@ -65,13 +65,25 @@ export const createTelemetry = async (req, res, next) => {
       userId, // ← ownership recorded here
     });
 
+    // Notify only the authenticated device owner's private room, and only after
+    // MongoDB has successfully created the telemetry document.
+    const io = req.app?.get?.("io");
+    if (io && typeof io.to === "function") {
+      const telemetryPayload = {
+        deviceId: telemetry.deviceId,
+        temperature: telemetry.temperature,
+        humidity: telemetry.humidity,
+        ...(telemetry.pressure !== undefined ? { pressure: telemetry.pressure } : {}),
+        timestamp: telemetry.timestamp,
+      };
+
+      io.to(`user:${userId}`).emit("newTelemetry", telemetryPayload);
+    }
+
     // Update the device's last-seen timestamp and online status
     device.lastSeen = telemetry.timestamp;
     device.status = "online";
     await device.save();
-
-    // Get the Socket.IO instance attached to Express
-    const io = req.app.get("io");
 
     // Evaluate active workflows for this device + user combination
     // Passing userId ensures workflows from other users are never triggered
