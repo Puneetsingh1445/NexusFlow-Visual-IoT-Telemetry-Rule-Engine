@@ -8,6 +8,39 @@
 
 const ALLOWED_NODE_ENVS = new Set(["development", "production", "test"]);
 const MIN_JWT_SECRET_LENGTH = 32;
+const MIN_JWT_SECRET_BYTES = 32;
+const JWT_SECRET_PLACEHOLDER_PATTERN =
+  /(?:placeholder|change[-_ ]?me|replace[-_ ]?with|your[-_ ]?(?:secret|key)|example[-_ ]?secret|default[-_ ]?secret)/i;
+const JWT_SECRET_REPEATED_PATTERN = /^(.)\1+$/;
+
+const isValidProductionJwtSecret = (secret) => {
+  if (
+    typeof secret !== "string" ||
+    secret.length === 0 ||
+    secret !== secret.trim() ||
+    JWT_SECRET_PLACEHOLDER_PATTERN.test(secret) ||
+    JWT_SECRET_REPEATED_PATTERN.test(secret) ||
+    !/^[A-Za-z0-9_-]+$/.test(secret)
+  ) {
+    return false;
+  }
+
+  const decoded = Buffer.from(secret, "base64url");
+  return (
+    decoded.length >= MIN_JWT_SECRET_BYTES &&
+    decoded.toString("base64url") === secret
+  );
+};
+
+export const parseTrustProxySetting = (value) => {
+  if (value === undefined) return false;
+  if (typeof value !== "string") return null;
+  const normalized = value.trim().toLowerCase();
+  if (normalized === "false" || normalized === "0") return false;
+  if (!/^\d+$/.test(normalized)) return null;
+  const hops = Number(normalized);
+  return Number.isSafeInteger(hops) && hops > 0 ? hops : null;
+};
 
 const validateOrigin = (rawOrigin, varName, errors) => {
   if (rawOrigin === "*") {
@@ -71,6 +104,64 @@ export const validateEnv = (env = process.env) => {
     );
   }
 
+  const trustProxy = parseTrustProxySetting(env.TRUST_PROXY);
+  if (nodeEnv === "production" && env.TRUST_PROXY === undefined) {
+    errors.push("TRUST_PROXY must be explicitly configured in production");
+  } else if (env.TRUST_PROXY !== undefined && trustProxy === null) {
+    errors.push("TRUST_PROXY must be false, 0, or an explicit positive integer hop count");
+  }
+
+  if (nodeEnv === "production") {
+    const redisUrl = typeof env.REDIS_URL === "string" ? env.REDIS_URL.trim() : "";
+    if (!redisUrl) {
+      errors.push("REDIS_URL is required in production");
+    } else {
+      try {
+        const parsedRedisUrl = new URL(redisUrl);
+        if (!["redis:", "rediss:"].includes(parsedRedisUrl.protocol) || !parsedRedisUrl.hostname) {
+          errors.push("REDIS_URL must use redis:// or rediss:// and include a host");
+        }
+      } catch {
+        errors.push("REDIS_URL must use redis:// or rediss:// and include a host");
+      }
+    }
+  }
+
+  for (const variable of ["SOCKET_RATE_LIMIT_MAX", "SOCKET_RATE_LIMIT_WINDOW_MS"]) {
+    const value = env[variable];
+    if (value !== undefined && (!/^\d+$/.test(String(value).trim()) || !Number.isSafeInteger(Number(value)) || Number(value) < 1)) {
+      errors.push(`${variable} must be a positive integer`);
+    }
+  }
+
+  // Retention is opt-in: unset or 0 keeps telemetry indefinitely.
+  const retentionRaw = env.TELEMETRY_RETENTION_DAYS;
+  let telemetryRetentionDays = 0;
+  if (retentionRaw !== undefined && String(retentionRaw).trim() !== "") {
+    const raw = String(retentionRaw).trim();
+    if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)) || Number(raw) > 36_500) {
+      errors.push("TELEMETRY_RETENTION_DAYS must be 0 through 36500 days");
+    } else {
+      telemetryRetentionDays = Number(raw);
+    }
+  }
+
+  const telemetryDeviceQuotaMax = parsePositiveSetting(
+    env.TELEMETRY_DEVICE_QUOTA_MAX,
+    120,
+    "TELEMETRY_DEVICE_QUOTA_MAX",
+    errors
+  );
+  const telemetryDeviceQuotaWindowMs = parsePositiveSetting(
+    env.TELEMETRY_DEVICE_QUOTA_WINDOW_MS,
+    60_000,
+    "TELEMETRY_DEVICE_QUOTA_WINDOW_MS",
+    errors
+  );
+  if (telemetryDeviceQuotaWindowMs > 2_592_000_000) {
+    errors.push("TELEMETRY_DEVICE_QUOTA_WINDOW_MS must not exceed 30 days");
+  }
+
   // 2. PORT
   const rawPort = env.PORT !== undefined ? String(env.PORT).trim() : "";
   let port = 5000;
@@ -91,7 +182,17 @@ export const validateEnv = (env = process.env) => {
   const jwtSecret = typeof env.JWT_SECRET === "string" ? env.JWT_SECRET : "";
   if (jwtSecret.trim().length === 0) {
     errors.push("JWT_SECRET is required");
-  } else if (jwtSecret.trim().length < MIN_JWT_SECRET_LENGTH) {
+  } else if (
+    nodeEnv === "production" &&
+    !isValidProductionJwtSecret(jwtSecret)
+  ) {
+    errors.push(
+      "JWT_SECRET must be canonical base64url encoding of at least 32 bytes"
+    );
+  } else if (
+    nodeEnv !== "production" &&
+    jwtSecret.trim().length < MIN_JWT_SECRET_LENGTH
+  ) {
     errors.push(
       `JWT_SECRET must be at least ${MIN_JWT_SECRET_LENGTH} characters long`
     );
@@ -160,5 +261,24 @@ export const validateEnv = (env = process.env) => {
     nodeEnv,
     port,
     corsOrigins: Array.from(new Set(configuredOrigins)),
+    telemetryRetentionDays,
+    telemetryDeviceQuotaMax,
+    telemetryDeviceQuotaWindowMs,
+    trustProxy,
   };
 };
+
+function parsePositiveSetting(value, fallback, name, errors) {
+  if (value === undefined || String(value).trim() === "") return fallback;
+  const raw = String(value).trim();
+  if (!/^\d+$/.test(raw)) {
+    errors.push(`${name} must be a positive integer`);
+    return fallback;
+  }
+  const parsed = Number(raw);
+  if (!Number.isSafeInteger(parsed) || parsed < 1) {
+    errors.push(`${name} must be a positive integer`);
+    return fallback;
+  }
+  return parsed;
+}

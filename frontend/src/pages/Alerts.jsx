@@ -147,7 +147,7 @@ export default function Alerts() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {unreadCount > 0 && (
             <button
               onClick={handleMarkAllRead}
@@ -178,7 +178,7 @@ export default function Alerts() {
       )}
 
       {/* Filters */}
-      <div className="flex gap-1 p-1 bg-surface-container rounded-lg w-fit">
+      <div className="flex max-w-full gap-1 p-1 bg-surface-container rounded-lg w-fit overflow-x-auto">
         {[
           { key: 'all', label: `All (${alerts.length})` },
           { key: 'unread', label: `Unread (${unreadCount})` },
@@ -187,7 +187,7 @@ export default function Alerts() {
           <button
             key={key}
             onClick={() => setFilter(key)}
-            className={`px-4 py-1.5 rounded-md text-label-md font-medium transition-all ${
+            className={`shrink-0 px-3 sm:px-4 py-1.5 rounded-md text-label-md font-medium transition-all ${
               filter === key
                 ? 'bg-surface text-on-surface shadow-sm'
                 : 'text-on-surface-variant hover:text-on-surface'
@@ -224,7 +224,7 @@ export default function Alerts() {
             return (
               <div
                 key={alert._id}
-                className={`flex items-start gap-4 p-4 rounded-xl border transition-all ${
+                className={`flex items-start gap-2 sm:gap-4 p-3 sm:p-4 rounded-xl border transition-all ${
                   !alert.isRead
                     ? 'bg-surface border-outline/40'
                     : 'bg-surface/50 border-outline/20'

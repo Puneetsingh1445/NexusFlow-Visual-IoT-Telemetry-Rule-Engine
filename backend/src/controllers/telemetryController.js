@@ -20,6 +20,7 @@ import Telemetry from "../models/Telemetry.js";
 import Device from "../models/Device.js";
 import evaluateWorkflows from "../services/workflowEvaluator.js";
 import ApiError from "../errors/ApiError.js";
+import { getTelemetryRetentionDays } from "../config/telemetryPolicy.js";
 
 // ─────────────────────────────────────────────
 // CREATE TELEMETRY (Receive sensor readings)
@@ -27,7 +28,7 @@ import ApiError from "../errors/ApiError.js";
 export const createTelemetry = async (req, res, next) => {
   try {
     // req.body is already validated by createTelemetrySchema
-    const { deviceId, temperature, humidity, pressure } = req.body;
+    const { temperature, humidity, pressure } = req.body;
 
     // Trusted device context attached by deviceAuthMiddleware (resolved from MongoDB)
     const authenticatedDevice = req.device;
@@ -36,13 +37,14 @@ export const createTelemetry = async (req, res, next) => {
     }
 
     // Defense-in-depth: ensure the submitted deviceId matches the authenticated device
-    if (deviceId !== authenticatedDevice.deviceId) {
+    if (req.body.deviceId !== authenticatedDevice.deviceId) {
       return next(
         new ApiError(403, "Device API key is not authorized for the specified deviceId.")
       );
     }
 
     const userId = authenticatedDevice.userId;
+    const deviceId = authenticatedDevice.deviceId;
 
     // Load the authenticated device record to update its online status and lastSeen
     const device = await Device.findOne({ deviceId: authenticatedDevice.deviceId, userId });
@@ -57,12 +59,16 @@ export const createTelemetry = async (req, res, next) => {
     }
 
     // Save telemetry — include userId resolved from the authenticated device record
+    const retentionDays = getTelemetryRetentionDays();
     const telemetry = await Telemetry.create({
       deviceId,
       temperature,
       humidity,
       pressure,
       userId, // ← ownership recorded here
+      ...(retentionDays > 0
+        ? { expiresAt: new Date(Date.now() + retentionDays * 24 * 60 * 60 * 1000) }
+        : {}),
     });
 
     // Notify only the authenticated device owner's private room, and only after
@@ -87,7 +93,7 @@ export const createTelemetry = async (req, res, next) => {
 
     // Evaluate active workflows for this device + user combination
     // Passing userId ensures workflows from other users are never triggered
-    const workflowResults = await evaluateWorkflows(
+    await evaluateWorkflows(
       { deviceId, temperature, humidity, pressure, userId },
       io
     );
@@ -95,8 +101,11 @@ export const createTelemetry = async (req, res, next) => {
     return res.status(201).json({
       success: true,
       message: "Telemetry received successfully",
-      data: telemetry,
-      workflowResults,
+      data: {
+        _id: telemetry._id,
+        deviceId: telemetry.deviceId,
+        timestamp: telemetry.timestamp,
+      },
     });
 
   } catch (error) {

@@ -39,7 +39,7 @@ export default function Login() {
   }
 
   return (
-    <div className="min-h-screen bg-background flex items-center justify-center p-4">
+    <div className="min-h-screen min-h-[100svh] bg-background flex items-center justify-center p-3 sm:p-4">
       <div className="w-full max-w-sm">
         {/* Logo */}
         <div className="flex flex-col items-center gap-3 mb-8">
@@ -55,7 +55,7 @@ export default function Login() {
         </div>
 
         {/* Card */}
-        <div className="bg-surface border border-outline/40 rounded-xl p-6 shadow-xl">
+        <div className="bg-surface border border-outline/40 rounded-xl p-4 sm:p-6 shadow-xl">
           <h2 className="text-title-lg text-on-surface mb-6">Sign in to your account</h2>
 
           {/* Error */}

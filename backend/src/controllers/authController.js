@@ -20,6 +20,16 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import ApiError from "../errors/ApiError.js";
 
+const GENERIC_REGISTRATION_MESSAGE =
+  "If registration can be completed for this address, you can sign in now.";
+// Used only to perform a bcrypt comparison when the email is unknown. This is
+// a fixed, non-secret hash and is never returned or logged.
+const DUMMY_PASSWORD_HASH =
+  "$2a$12$40ASgt/CZ4rKzt4SsOlXSeZGJlJxGdcr8fzj1LLRymP7W61IryW.2";
+
+const sendRegistrationConfirmation = (res) =>
+  res.status(200).json({ success: true, message: GENERIC_REGISTRATION_MESSAGE });
+
 // ─────────────────────────────────────────────
 // USER REGISTRATION
 // ─────────────────────────────────────────────
@@ -28,51 +38,28 @@ export const registerUser = async (req, res, next) => {
     // req.body is already validated by registerSchema — name, email, password are clean
     const { name, email, password } = req.body;
 
-    // Check whether a user already exists with this email
-    const existingUser = await User.findOne({ email });
-
-    if (existingUser) {
-      // 409 Conflict — the resource (user with this email) already exists
-      return next(new ApiError(409, "An account with this email already exists"));
-    }
-
     // Hash the password (cost factor 12 — good balance of security vs speed)
     const hashedPassword = await bcrypt.hash(password, 12);
 
     // Create the user document in MongoDB
-    const user = await User.create({
+    await User.create({
       name,
       email,
       password: hashedPassword,
     });
 
-    // Generate a JWT for immediate login after registration
-    if (!process.env.JWT_SECRET) {
-      throw new Error("JWT_SECRET is not configured");
-    }
-
-    const token = jwt.sign(
-      { userId: user._id, role: user.role },
-      process.env.JWT_SECRET,
-      { expiresIn: "1d" }
-    );
-
-    return res.status(201).json({
-      success: true,
-      message: "User registered successfully",
-      data: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        createdAt: user.createdAt,
-      },
-      token,
-    });
+    return sendRegistrationConfirmation(res);
 
   } catch (error) {
-    // Pass ALL errors to the centralized handler.
-    // MongoDB duplicate key (11000) is handled there automatically.
+    // The unique email index is the race-safe duplicate check. Keep its
+    // response indistinguishable from successful account creation.
+    if (
+      error?.code === 11000 &&
+      (Object.hasOwn(error.keyPattern || {}, "email") ||
+        Object.hasOwn(error.keyValue || {}, "email"))
+    ) {
+      return sendRegistrationConfirmation(res);
+    }
     return next(error);
   }
 };
@@ -91,6 +78,7 @@ export const loginUser = async (req, res, next) => {
     // IMPORTANT: We return the same message whether email is wrong OR password is wrong.
     // This prevents "user enumeration" — an attacker cannot discover which emails exist.
     if (!user) {
+      await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
       return next(new ApiError(401, "Invalid email or password"));
     }
 

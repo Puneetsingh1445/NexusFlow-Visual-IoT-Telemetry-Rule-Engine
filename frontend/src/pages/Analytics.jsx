@@ -138,13 +138,13 @@ export default function Analytics() {
             </span>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
           {/* Device selector */}
           {!loadingDevices && devices.length > 0 && (
             <select
               value={selectedDevice || ''}
               onChange={(e) => setSelectedDevice(e.target.value)}
-              className="bg-surface-container border border-outline/60 rounded-lg px-3 py-2 text-body-md text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/60 transition-all"
+              className="w-full sm:max-w-sm sm:min-w-0 bg-surface-container border border-outline/60 rounded-lg px-3 py-2 text-body-md text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/60 transition-all"
             >
               {devices.map((d) => (
                 <option key={d.deviceId} value={d.deviceId}>
@@ -156,7 +156,7 @@ export default function Analytics() {
           <button
             onClick={fetchTelemetry}
             disabled={loadingTelemetry || !selectedDevice}
-            className="flex items-center gap-1.5 bg-surface-container border border-outline/60 hover:bg-surface-container-high text-on-surface-variant px-3 py-2 rounded-lg text-label-md transition-all disabled:opacity-50"
+            className="flex w-full sm:w-auto justify-center items-center gap-1.5 bg-surface-container border border-outline/60 hover:bg-surface-container-high text-on-surface-variant px-3 py-2 rounded-lg text-label-md transition-all disabled:opacity-50"
           >
             <RefreshCw className={`w-4 h-4 ${loadingTelemetry ? 'animate-spin' : ''}`} />
             Refresh
@@ -181,7 +181,7 @@ export default function Analytics() {
       ) : (
         <>
           {/* Stat cards */}
-          <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4">
             {Object.entries(stats).map(([key, s]) => {
               const cfg = SENSOR_CONFIG[key]
               if (!cfg) return null
@@ -253,7 +253,7 @@ export default function Analytics() {
 
 function ChartCard({ title, color, dataKey, unit, data }) {
   return (
-    <div className="bg-surface border border-outline/40 rounded-xl p-5">
+    <div className="min-w-0 bg-surface border border-outline/40 rounded-xl p-3 sm:p-5">
       <h3 className="text-title-md text-on-surface mb-4">{title}</h3>
       <ResponsiveContainer width="100%" height={220}>
         <AreaChart data={data} margin={{ top: 4, right: 8, left: -20, bottom: 0 }}>

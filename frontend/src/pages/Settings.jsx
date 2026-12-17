@@ -46,9 +46,9 @@ export default function Settings() {
               {user?.name?.split(' ').map((w) => w[0]).join('').toUpperCase().slice(0, 2) || 'U'}
             </span>
           </div>
-          <div>
+          <div className="min-w-0">
             <p className="text-title-md text-on-surface">{user?.name}</p>
-            <p className="text-body-md text-on-surface-variant">{user?.email}</p>
+            <p className="text-body-md text-on-surface-variant break-all">{user?.email}</p>
             <p className="text-label-sm text-on-surface-variant mt-0.5">
               Member since {user?.createdAt ? new Date(user.createdAt).toLocaleDateString() : '—'}
             </p>
@@ -93,7 +93,7 @@ export default function Settings() {
             ['PATCH',  '/api/alerts/:id/read'],
             ['DELETE', '/api/alerts/:id'],
           ].map(([method, path]) => (
-            <div key={path} className="flex items-center gap-3 text-mono-sm py-1 border-b border-outline/20 last:border-0">
+            <div key={path} className="flex items-start gap-2 sm:items-center sm:gap-3 text-mono-sm py-1 border-b border-outline/20 last:border-0">
               <span className={`flex-shrink-0 w-14 text-center text-label-sm font-bold rounded px-1.5 py-0.5 ${
                 method === 'GET' ? 'bg-success/10 text-success'
                 : method === 'POST' ? 'bg-primary/10 text-primary'
@@ -101,7 +101,7 @@ export default function Settings() {
                 : method === 'PATCH' ? 'bg-secondary/10 text-secondary'
                 : 'bg-error/10 text-error'
               }`}>{method}</span>
-              <span className="text-on-surface-variant">{path}</span>
+              <span className="min-w-0 break-all text-on-surface-variant">{path}</span>
             </div>
           ))}
         </div>
@@ -124,9 +124,9 @@ export default function Settings() {
 
 function InfoRow({ label, value }) {
   return (
-    <div className="flex items-center justify-between py-2 border-b border-outline/20 last:border-0">
+    <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between py-2 border-b border-outline/20 last:border-0">
       <span className="text-label-md text-on-surface-variant">{label}</span>
-      <span className="text-body-sm text-on-surface font-mono">{value}</span>
+      <span className="break-all text-body-sm text-on-surface font-mono sm:text-right">{value}</span>
     </div>
   )
 }

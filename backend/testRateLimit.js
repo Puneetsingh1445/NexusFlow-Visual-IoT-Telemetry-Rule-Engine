@@ -30,11 +30,14 @@ async function runDefaultLimitsScenario() {
   const { default: User } = await import("./src/models/User.js");
   const { default: Alert } = await import("./src/models/Alert.js");
   const { default: Device } = await import("./src/models/Device.js");
+  const { default: TelemetryQuota } = await import("./src/models/TelemetryQuota.js");
   const { generateDeviceApiKeyPair } = await import("./src/utils/deviceApiKey.js");
 
   const originalUserFindOne = User.findOne.bind(User);
   const originalAlertFind = Alert.find.bind(Alert);
   const originalDeviceFindOne = Device.findOne.bind(Device);
+  const originalQuotaFindOneAndUpdate = TelemetryQuota.findOneAndUpdate.bind(TelemetryQuota);
+  const quotaStore = new Map();
 
   const validUserId = new mongoose.Types.ObjectId().toString();
   const { rawKey: deviceApiKey, keyHash: deviceKeyHash } = generateDeviceApiKeyPair();
@@ -55,6 +58,16 @@ async function runDefaultLimitsScenario() {
     const promise = Promise.resolve(matched);
     promise.select = async () => matched;
     return promise;
+  };
+  TelemetryQuota.findOneAndUpdate = async (filter, update, options) => {
+    let bucket = quotaStore.get(filter._id);
+    if (!bucket && options.upsert) {
+      bucket = { _id: filter._id, count: 0, ...update.$setOnInsert };
+      quotaStore.set(filter._id, bucket);
+    }
+    if (!bucket) return null;
+    bucket.count += update.$inc.count;
+    return bucket;
   };
 
   const server = http.createServer(app);
@@ -153,6 +166,7 @@ async function runDefaultLimitsScenario() {
     User.findOne = originalUserFindOne;
     Alert.find = originalAlertFind;
     Device.findOne = originalDeviceFindOne;
+    TelemetryQuota.findOneAndUpdate = originalQuotaFindOneAndUpdate;
     await new Promise((resolve) => server.close(resolve));
   }
 
@@ -163,10 +177,13 @@ async function runCustomThresholdsScenario() {
   const { default: app } = await import("./src/app.js");
   const { default: Alert } = await import("./src/models/Alert.js");
   const { default: Device } = await import("./src/models/Device.js");
+  const { default: TelemetryQuota } = await import("./src/models/TelemetryQuota.js");
   const { generateDeviceApiKeyPair } = await import("./src/utils/deviceApiKey.js");
 
   const originalAlertFind = Alert.find.bind(Alert);
   const originalDeviceFindOne = Device.findOne.bind(Device);
+  const originalQuotaFindOneAndUpdate = TelemetryQuota.findOneAndUpdate.bind(TelemetryQuota);
+  const quotaStore = new Map();
   const validUserId = new mongoose.Types.ObjectId().toString();
   const { rawKey: deviceApiKey, keyHash: deviceKeyHash } = generateDeviceApiKeyPair();
 
@@ -185,6 +202,16 @@ async function runCustomThresholdsScenario() {
     const promise = Promise.resolve(matched);
     promise.select = async () => matched;
     return promise;
+  };
+  TelemetryQuota.findOneAndUpdate = async (filter, update, options) => {
+    let bucket = quotaStore.get(filter._id);
+    if (!bucket && options.upsert) {
+      bucket = { _id: filter._id, count: 0, ...update.$setOnInsert };
+      quotaStore.set(filter._id, bucket);
+    }
+    if (!bucket) return null;
+    bucket.count += update.$inc.count;
+    return bucket;
   };
 
   const server = http.createServer(app);
@@ -255,12 +282,13 @@ async function runCustomThresholdsScenario() {
       assert.deepEqual(blocked.data, EXPECTED_429_BODY);
     });
 
-    await test("6. Production trust proxy configuration resolves safely", async () => {
-      assert.equal(app.get("trust proxy"), 1);
+    await test("6. Local development does not trust forwarded proxy headers", async () => {
+      assert.equal(app.get("trust proxy"), false);
     });
   } finally {
     Alert.find = originalAlertFind;
     Device.findOne = originalDeviceFindOne;
+    TelemetryQuota.findOneAndUpdate = originalQuotaFindOneAndUpdate;
     await new Promise((resolve) => server.close(resolve));
   }
 
@@ -281,7 +309,7 @@ async function main() {
     encoding: "utf8",
     env: {
       ...process.env,
-      NODE_ENV: "production",
+      NODE_ENV: "test",
       RATE_LIMIT_TEST_MODE: "custom",
       RATE_LIMIT_API_MAX: "2",
       RATE_LIMIT_TELEMETRY_MAX: "5",

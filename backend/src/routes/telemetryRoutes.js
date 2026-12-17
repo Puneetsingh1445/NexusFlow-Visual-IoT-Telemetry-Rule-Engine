@@ -5,6 +5,7 @@ import authMiddleware from "../middleware/authMiddleware.js";
 import deviceAuthMiddleware from "../middleware/deviceAuthMiddleware.js";
 import { validate } from "../middleware/validate.js";
 import { apiLimiter, telemetryLimiter } from "../middleware/rateLimiter.js";
+import telemetryDeviceQuota from "../middleware/telemetryDeviceQuota.js";
 import { createTelemetrySchema } from "../validators/telemetry.validators.js";
 import { deviceIdParamSchema } from "../validators/alert.validators.js";
 
@@ -16,6 +17,7 @@ router.post(
   telemetryLimiter,
   deviceAuthMiddleware,
   validate(createTelemetrySchema),
+  telemetryDeviceQuota,
   createTelemetry
 );
 

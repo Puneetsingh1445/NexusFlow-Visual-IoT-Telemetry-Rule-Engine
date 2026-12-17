@@ -35,12 +35,13 @@ export default function Sidebar({ open, onClose }) {
 
       {/* Sidebar panel */}
       <aside
+        id="app-navigation"
         className={`
-          fixed top-0 left-0 z-30 h-full w-64 bg-sidebar flex flex-col
+          fixed top-0 left-0 z-30 h-[100dvh] w-[min(18rem,88vw)] bg-sidebar flex flex-col
           border-r border-outline/40
           transition-transform duration-200 ease-out
           ${open ? 'translate-x-0' : '-translate-x-full'}
-          lg:translate-x-0 lg:static lg:z-auto
+          lg:translate-x-0 lg:static lg:z-auto lg:h-screen lg:w-64 lg:shrink-0
         `}
       >
         {/* Logo */}

@@ -12,11 +12,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Server } from "socket.io";
 import jwt from "jsonwebtoken";
+import proxyaddr from "proxy-addr";
 
 import app from "./app.js";
 import connectDB from "./config/database.js";
 import { socketCorsOptions } from "./config/cors.js";
 import { validateEnv } from "./config/env.js";
+import { connectRateLimitRedis } from "./config/sharedRateLimitStore.js";
+import { createSocketConnectionLimiter } from "./middleware/socketConnectionLimiter.js";
 
 // Create HTTP server using Express
 const httpServer = http.createServer(app);
@@ -28,6 +31,12 @@ const io = new Server(httpServer, {
 
 // Make Socket.IO available to other backend files
 app.set("io", io);
+
+// Count initial Socket.IO connection attempts using the same explicitly
+// configured proxy trust rules as Express. Reconnects are counted as attempts.
+io.use(createSocketConnectionLimiter({
+  getIp: (socket) => proxyaddr(socket.request, app.get("trust proxy fn")),
+}));
 
 // Authenticate every Socket.IO connection using the same JWT secret and payload
 io.use((socket, next) => {
@@ -86,6 +95,9 @@ const startServer = async () => {
   try {
     // Validate required environment configuration before connecting or listening
     const config = validateEnv(process.env);
+
+    // Production uses one Redis connection for all distributed limit stores.
+    if (config.nodeEnv === "production") await connectRateLimitRedis();
 
     // Connect to MongoDB
     await connectDB();

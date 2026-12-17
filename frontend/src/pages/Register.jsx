@@ -1,15 +1,15 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { Radio, Eye, EyeOff, Loader2, AlertCircle } from 'lucide-react'
 
 export default function Register() {
   const { register } = useAuth()
-  const navigate = useNavigate()
   const [form, setForm] = useState({ name: '', email: '', password: '', confirm: '' })
   const [showPass, setShowPass] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [submitted, setSubmitted] = useState(false)
 
   const handleChange = (e) => {
     setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }))
@@ -42,7 +42,7 @@ export default function Register() {
     setError('')
     try {
       await register(form.name.trim(), form.email.trim(), form.password)
-      navigate('/dashboard', { replace: true })
+      setSubmitted(true)
     } catch (err) {
       setError(
         err?.response?.data?.message ||
@@ -55,7 +55,7 @@ export default function Register() {
   }
 
   return (
-    <div className="min-h-screen bg-background flex items-center justify-center p-4">
+    <div className="min-h-screen min-h-[100svh] bg-background flex items-center justify-center p-3 sm:p-4">
       <div className="w-full max-w-sm">
         {/* Logo */}
         <div className="flex flex-col items-center gap-3 mb-8">
@@ -71,7 +71,18 @@ export default function Register() {
         </div>
 
         {/* Card */}
-        <div className="bg-surface border border-outline/40 rounded-xl p-6 shadow-xl">
+        <div className="bg-surface border border-outline/40 rounded-xl p-4 sm:p-6 shadow-xl">
+          {submitted ? (
+            <div role="status" className="text-center">
+              <h2 className="text-title-lg text-on-surface mb-3">Check your next step</h2>
+              <p className="text-body-md text-on-surface-variant mb-5">
+                If registration can be completed for this address, you can sign in now.
+              </p>
+              <Link to="/login" className="text-primary hover:text-primary-hover font-medium transition-colors">
+                Continue to sign in
+              </Link>
+            </div>
+          ) : <>
           <h2 className="text-title-lg text-on-surface mb-6">Create your account</h2>
 
           {/* Error */}
@@ -182,6 +193,7 @@ export default function Register() {
               )}
             </button>
           </form>
+          </>}
         </div>
 
         {/* Login link */}

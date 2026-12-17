@@ -57,14 +57,7 @@ export function AuthProvider({ children }) {
   }
 
   const register = async (name, email, password) => {
-    const data = await authService.register(name, email, password)
-    // Backend returns { success, token, data: { id, name, email, role } }
-    const { token: newToken, data: newUser } = data
-    localStorage.setItem('nexusflow_token', newToken)
-    localStorage.setItem('nexusflow_user', JSON.stringify(newUser))
-    setToken(newToken)
-    setUser(newUser)
-    return data
+    return authService.register(name, email, password)
   }
 
   const logout = () => {

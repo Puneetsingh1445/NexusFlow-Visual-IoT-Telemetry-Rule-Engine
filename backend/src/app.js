@@ -18,19 +18,14 @@ import { apiLimiter } from "./middleware/rateLimiter.js";
 // Import centralized error handler (Task 3)
 import errorHandler from "./middleware/errorHandler.js";
 import { expressCorsOptions } from "./config/cors.js";
+import { parseTrustProxySetting } from "./config/env.js";
 
 const app = express();
 
-// Trust the first proxy hop in production (or when configured) so rate limiting uses the real client IP
-const trustProxyHops =
-  process.env.TRUST_PROXY !== undefined
-    ? process.env.TRUST_PROXY === "false" || process.env.TRUST_PROXY === "0"
-      ? false
-      : Number(process.env.TRUST_PROXY) || 1
-    : process.env.NODE_ENV === "production"
-      ? 1
-      : false;
-app.set("trust proxy", trustProxyHops);
+// No proxy is trusted by default. Production startup validates that an
+// explicit setting matches the deployed proxy topology.
+const trustProxySetting = parseTrustProxySetting(process.env.TRUST_PROXY);
+app.set("trust proxy", trustProxySetting === null ? false : trustProxySetting);
 
 // ================================
 // MIDDLEWARE

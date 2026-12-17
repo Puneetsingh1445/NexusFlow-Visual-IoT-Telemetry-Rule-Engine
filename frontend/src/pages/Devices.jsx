@@ -119,7 +119,7 @@ export default function Devices() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-headline-lg text-on-surface">Devices</h1>
           <p className="text-body-md text-on-surface-variant mt-0.5">
@@ -128,7 +128,7 @@ export default function Devices() {
         </div>
         <button
           onClick={() => { setShowForm(true); setError('') }}
-          className="flex items-center gap-2 bg-primary hover:bg-primary-hover text-on-primary text-label-lg font-semibold px-4 py-2.5 rounded-lg transition-all"
+          className="flex w-full sm:w-auto justify-center items-center gap-2 bg-primary hover:bg-primary-hover text-on-primary text-label-lg font-semibold px-4 py-2.5 rounded-lg transition-all"
         >
           <Plus className="w-4 h-4" />
           Add Device
@@ -152,8 +152,8 @@ export default function Devices() {
       )}
 
       {generatedKey && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60" role="dialog" aria-modal="true" aria-labelledby="api-key-title">
-          <div className="bg-surface border border-outline/40 rounded-xl w-full max-w-lg shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="api-key-title">
+          <div className="bg-surface border border-outline/40 rounded-xl w-full max-w-lg max-h-[calc(100dvh-1.5rem)] overflow-y-auto shadow-2xl">
             <div className="flex items-center justify-between p-5 border-b border-outline/40">
               <div>
                 <h2 id="api-key-title" className="text-title-lg text-on-surface">{generatedKey.rotated ? 'API Key Rotated' : 'API Key Generated'}</h2>
@@ -166,7 +166,7 @@ export default function Devices() {
                 <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
                 <p className="text-body-sm">Keep this key private. It will only be shown once. Copy and store it securely now; closing this window permanently hides it.</p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-col sm:flex-row gap-2">
                 <code className="min-w-0 flex-1 break-all rounded-lg bg-surface-container border border-outline/50 p-3 text-body-sm text-on-surface select-all">{generatedKey.apiKey}</code>
                 <button type="button" onClick={copyApiKey} className="shrink-0 self-start flex items-center gap-2 bg-primary hover:bg-primary-hover text-on-primary px-3 py-2.5 rounded-lg text-label-md font-semibold">
                   {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}{copied ? 'Copied' : 'Copy'}
@@ -181,8 +181,8 @@ export default function Devices() {
 
       {/* Add Device modal */}
       {showForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
-          <div className="bg-surface border border-outline/40 rounded-xl w-full max-w-md shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 overflow-y-auto">
+          <div className="bg-surface border border-outline/40 rounded-xl w-full max-w-md max-h-[calc(100dvh-1.5rem)] overflow-y-auto shadow-2xl">
             <div className="flex items-center justify-between p-5 border-b border-outline/40">
               <h2 className="text-title-lg text-on-surface">Register New Device</h2>
               <button onClick={() => { setShowForm(false); setError(''); setForm(INITIAL_FORM) }} className="text-on-surface-variant hover:text-on-surface transition-colors">
@@ -274,17 +274,17 @@ function DeviceCard({ device, loading, onGenerateApiKey }) {
   const isOnline = device.status === 'online'
   return (
     <div className="bg-surface border border-outline/40 rounded-xl p-5 hover:border-outline/60 transition-all">
-      <div className="flex items-start justify-between mb-3">
-        <div className="flex items-center gap-2.5">
+      <div className="flex items-start justify-between gap-2 mb-3">
+        <div className="flex min-w-0 items-center gap-2.5">
           <div className="w-9 h-9 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-lg">
             <DeviceTypeIcon type={device.deviceType} />
           </div>
-          <div>
-            <h3 className="text-title-md text-on-surface font-semibold">{device.name}</h3>
-            <p className="text-label-sm text-on-surface-variant font-mono">{device.deviceId}</p>
+          <div className="min-w-0">
+            <h3 className="text-title-md text-on-surface font-semibold break-words">{device.name}</h3>
+            <p className="text-label-sm text-on-surface-variant font-mono break-all">{device.deviceId}</p>
           </div>
         </div>
-        <span className={`flex items-center gap-1.5 text-label-sm font-semibold px-2.5 py-1 rounded-full ${isOnline ? 'bg-success/10 text-success border border-success/20' : 'bg-surface-container-high text-on-surface-variant border border-outline/30'}`}>
+        <span className={`flex shrink-0 items-center gap-1.5 text-label-sm font-semibold px-2.5 py-1 rounded-full ${isOnline ? 'bg-success/10 text-success border border-success/20' : 'bg-surface-container-high text-on-surface-variant border border-outline/30'}`}>
           {isOnline ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
           {device.status}
         </span>

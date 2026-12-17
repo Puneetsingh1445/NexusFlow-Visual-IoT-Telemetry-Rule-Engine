@@ -135,12 +135,12 @@ export default function Workflows() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-headline-lg text-on-surface">Workflows</h1>
           <p className="text-body-md text-on-surface-variant mt-0.5">Automate actions based on sensor conditions.</p>
         </div>
-        <button onClick={openCreate} className="flex items-center gap-2 bg-primary hover:bg-primary-hover text-on-primary text-label-lg font-semibold px-4 py-2.5 rounded-lg transition-all">
+        <button onClick={openCreate} className="flex w-full sm:w-auto justify-center items-center gap-2 bg-primary hover:bg-primary-hover text-on-primary text-label-lg font-semibold px-4 py-2.5 rounded-lg transition-all">
           <Plus className="w-4 h-4" /> New Workflow
         </button>
       </div>
@@ -155,8 +155,8 @@ export default function Workflows() {
 
       {/* Modal */}
       {showForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 overflow-y-auto">
-          <div className="bg-surface border border-outline/40 rounded-xl w-full max-w-lg shadow-2xl my-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 overflow-y-auto">
+          <div className="bg-surface border border-outline/40 rounded-xl w-full max-w-lg max-h-[calc(100dvh-1.5rem)] overflow-y-auto shadow-2xl my-2 sm:my-4">
             <div className="flex items-center justify-between p-5 border-b border-outline/40">
               <h2 className="text-title-lg text-on-surface">{editTarget ? 'Edit Workflow' : 'New Workflow'}</h2>
               <button onClick={closeForm} className="text-on-surface-variant hover:text-on-surface transition-colors"><X className="w-5 h-5" /></button>
@@ -191,7 +191,7 @@ export default function Workflows() {
               {/* Condition */}
               <div>
                 <label className="block text-label-md text-on-surface-variant mb-1.5">Condition</label>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <select value={form.condition.parameter} onChange={(e) => setCondField('parameter', e.target.value)}
                     className="bg-surface-container border border-outline/60 rounded-lg px-2 py-2.5 text-body-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/60 transition-all">
                     {PARAMETERS.map((p) => <option key={p} value={p}>{p}</option>)}
@@ -209,10 +209,10 @@ export default function Workflows() {
               {/* Action */}
               <div>
                 <label className="block text-label-md text-on-surface-variant mb-1.5">Action</label>
-                <div className="flex gap-2">
+                <div className="grid grid-cols-2 sm:flex gap-2">
                   {ACTIONS.map((a) => (
                     <button key={a} type="button" onClick={() => setForm((p) => ({ ...p, action: a }))}
-                      className={`flex-1 py-2.5 rounded-lg text-label-md font-semibold transition-all border capitalize ${form.action === a ? 'bg-primary/15 text-primary border-primary/40' : 'bg-surface-container text-on-surface-variant border-outline/60 hover:border-outline'}`}>
+                      className={`min-w-0 py-2.5 rounded-lg text-label-md font-semibold transition-all border capitalize sm:flex-1 ${form.action === a ? 'bg-primary/15 text-primary border-primary/40' : 'bg-surface-container text-on-surface-variant border-outline/60 hover:border-outline'}`}>
                       {a}
                     </button>
                   ))}
@@ -257,7 +257,7 @@ export default function Workflows() {
         <div className="space-y-3">
           {workflows.map((wf) => (
             <div key={wf._id} className="bg-surface border border-outline/40 rounded-xl p-5 hover:border-outline/60 transition-all">
-              <div className="flex items-start justify-between gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                 <div className="flex items-start gap-3 min-w-0">
                   <div className={`mt-0.5 w-2.5 h-2.5 rounded-full flex-shrink-0 ${wf.isActive ? 'bg-success' : 'bg-on-surface-variant'}`} />
                   <div className="min-w-0">
@@ -271,7 +271,7 @@ export default function Workflows() {
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-1 flex-shrink-0">
+                <div className="flex items-center gap-1 flex-shrink-0 self-end sm:self-auto">
                   <button onClick={() => handleToggle(wf)} title={wf.isActive ? 'Deactivate' : 'Activate'}
                     className={`p-2 rounded-lg transition-colors ${wf.isActive ? 'text-success hover:bg-success/10' : 'text-on-surface-variant hover:bg-surface-container'}`}>
                     {wf.isActive ? <ToggleRight className="w-5 h-5" /> : <ToggleLeft className="w-5 h-5" />}

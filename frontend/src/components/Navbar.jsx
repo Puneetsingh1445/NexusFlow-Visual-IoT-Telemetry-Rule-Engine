@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react'
 import { alertService } from '../services/alertService'
 import { useNavigate } from 'react-router-dom'
 
-export default function Navbar({ onMenuClick }) {
+export default function Navbar({ onMenuClick, sidebarOpen }) {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
   const [unreadCount, setUnreadCount] = useState(0)
@@ -39,6 +39,8 @@ export default function Navbar({ onMenuClick }) {
       {/* Left: hamburger (mobile) */}
       <button
         onClick={onMenuClick}
+        aria-controls="app-navigation"
+        aria-expanded={sidebarOpen}
         className="lg:hidden text-on-surface-variant hover:text-on-surface transition-colors p-1"
         aria-label="Open menu"
       >
@@ -49,7 +51,7 @@ export default function Navbar({ onMenuClick }) {
       <div className="hidden lg:block" />
 
       {/* Right: Alerts + Avatar */}
-      <div className="flex items-center gap-3 ml-auto">
+      <div className="flex items-center gap-1.5 sm:gap-3 ml-auto min-w-0">
         {/* Alert bell */}
         <button
           onClick={() => navigate('/alerts')}
@@ -65,11 +67,11 @@ export default function Navbar({ onMenuClick }) {
         </button>
 
         {/* User avatar + name */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           <div className="w-8 h-8 rounded-full bg-primary/20 border border-primary/30 flex items-center justify-center">
             <span className="text-label-md text-primary font-semibold">{initials}</span>
           </div>
-          <span className="hidden sm:block text-label-lg text-on-surface">{user?.name}</span>
+          <span className="hidden sm:block max-w-40 truncate text-label-lg text-on-surface">{user?.name}</span>
         </div>
 
         {/* Logout */}

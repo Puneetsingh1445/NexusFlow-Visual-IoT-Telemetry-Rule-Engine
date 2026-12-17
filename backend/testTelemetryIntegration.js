@@ -25,6 +25,7 @@ if (!process.env.JWT_SECRET) {
 const { app, httpServer, io } = await import("./src/server.js");
 const { default: Device } = await import("./src/models/Device.js");
 const { default: Telemetry } = await import("./src/models/Telemetry.js");
+const { default: TelemetryQuota } = await import("./src/models/TelemetryQuota.js");
 const { default: Workflow } = await import("./src/models/Workflow.js");
 const { default: Alert } = await import("./src/models/Alert.js");
 const { generateDeviceApiKeyPair } = await import("./src/utils/deviceApiKey.js");
@@ -74,6 +75,8 @@ async function main() {
   };
 
   const telemetryStore = [];
+  const quotaStore = new Map();
+  const alertStore = [];
   let failTelemetryInsert = false;
   const workflowRecord = {
     _id: new mongoose.Types.ObjectId().toString(),
@@ -91,6 +94,7 @@ async function main() {
 
   const origDeviceFindOne = Device.findOne.bind(Device);
   const origTelemetryCreate = Telemetry.create.bind(Telemetry);
+  const origQuotaFindOneAndUpdate = TelemetryQuota.findOneAndUpdate.bind(TelemetryQuota);
   const origTelemetryFind = Telemetry.find.bind(Telemetry);
   const origWorkflowFind = Workflow.find.bind(Workflow);
   const origAlertCreate = Alert.create.bind(Alert);
@@ -119,6 +123,17 @@ async function main() {
     return created;
   };
 
+  TelemetryQuota.findOneAndUpdate = async (filter, update, options) => {
+    let bucket = quotaStore.get(filter._id);
+    if (!bucket && options.upsert) {
+      bucket = { _id: filter._id, count: 0, ...update.$setOnInsert };
+      quotaStore.set(filter._id, bucket);
+    }
+    if (!bucket) return null;
+    bucket.count += update.$inc.count;
+    return bucket;
+  };
+
   Telemetry.find = (query) => ({
     sort: () => ({
       limit: async () =>
@@ -144,12 +159,16 @@ async function main() {
     return [];
   };
 
-  Alert.create = async (doc) => ({
-    _id: new mongoose.Types.ObjectId().toString(),
-    ...doc,
-    isRead: false,
-    createdAt: new Date().toISOString(),
-  });
+  Alert.create = async (doc) => {
+    const alert = {
+      _id: new mongoose.Types.ObjectId().toString(),
+      ...doc,
+      isRead: false,
+      createdAt: new Date().toISOString(),
+    };
+    alertStore.push(alert);
+    return alert;
+  };
 
   await new Promise((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
   const baseUrl = `http://127.0.0.1:${httpServer.address().port}`;
@@ -292,11 +311,20 @@ async function main() {
         { headers: { "x-api-key": validDeviceKey } }
       );
       assert.equal(normalRes.status, 201);
+      assert.deepEqual(Object.keys(normalRes.data).sort(), ["data", "message", "success"]);
       assert.equal(normalRes.data.success, true);
-      assert.equal(String(normalRes.data.data.userId), USER_A);
+      assert.equal(normalRes.data.message, "Telemetry received successfully");
+      assert.deepEqual(Object.keys(normalRes.data.data).sort(), ["_id", "deviceId", "timestamp"]);
+      assert.ok(normalRes.data.data._id);
+      assert.equal(normalRes.data.data.deviceId, "esp32-dht22-001");
+      assert.ok(normalRes.data.data.timestamp);
+      assert.equal(JSON.stringify(normalRes.data).includes(USER_A), false);
+      assert.equal(JSON.stringify(normalRes.data).includes("workflow"), false);
+      assert.equal(JSON.stringify(normalRes.data).includes("alert"), false);
+      assert.equal(telemetryStore.length, 1);
+      assert.equal(String(telemetryStore[0].userId), USER_A);
       assert.equal(deviceRecord.status, "online");
       assert.ok(deviceRecord.lastSeen instanceof Date);
-      assert.equal(normalRes.data.workflowResults[0].matched, false);
       const receivedTelemetry = await telemetryA;
       await noTelemetryB;
       assert.deepEqual(Object.keys(receivedTelemetry).sort(), [
@@ -316,6 +344,7 @@ async function main() {
           resolve(alert);
         });
       });
+      const noAlertB = expectNoSocketEvent(socketB, "newAlert");
 
       const highRes = await axios.post(
         `${baseUrl}/api/telemetry`,
@@ -323,9 +352,14 @@ async function main() {
         { headers: { "x-api-key": validDeviceKey } }
       );
       assert.equal(highRes.status, 201);
-      assert.equal(highRes.data.workflowResults[0].executed, true);
+      assert.deepEqual(Object.keys(highRes.data).sort(), ["data", "message", "success"]);
+      assert.deepEqual(Object.keys(highRes.data.data).sort(), ["_id", "deviceId", "timestamp"]);
+      assert.equal(workflowRecord.isConditionActive, true);
+      assert.equal(alertStore.length, 1);
+      assert.equal(alertStore[0].workflowName, "High Temp ESP32");
 
       const receivedAlert = await alertPromise;
+      await noAlertB;
       assert.equal(receivedAlert.deviceId, "esp32-dht22-001");
       assert.equal(String(receivedAlert.userId), USER_A);
     });
@@ -388,6 +422,7 @@ async function main() {
   } finally {
     Device.findOne = origDeviceFindOne;
     Telemetry.create = origTelemetryCreate;
+    TelemetryQuota.findOneAndUpdate = origQuotaFindOneAndUpdate;
     Telemetry.find = origTelemetryFind;
     Workflow.find = origWorkflowFind;
     Alert.create = origAlertCreate;

@@ -11,6 +11,7 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import axios from "axios";
+import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 
@@ -23,6 +24,7 @@ process.env.RATE_LIMIT_AUTH_MAX = "100";
 const { default: app } = await import("./src/app.js");
 const { default: Device } = await import("./src/models/Device.js");
 const { default: Telemetry } = await import("./src/models/Telemetry.js");
+const { default: TelemetryQuota } = await import("./src/models/TelemetryQuota.js");
 const { default: Workflow } = await import("./src/models/Workflow.js");
 const { default: Alert } = await import("./src/models/Alert.js");
 const { default: User } = await import("./src/models/User.js");
@@ -76,9 +78,11 @@ async function main() {
 
   // Save originals to restore cleanly
   const origUserFindOne = User.findOne.bind(User);
+  const origUserCreate = User.create.bind(User);
   const origDeviceFindOne = Device.findOne.bind(Device);
   const origDeviceFindOneAndUpdate = Device.findOneAndUpdate.bind(Device);
   const origTelemetryCreate = Telemetry.create.bind(Telemetry);
+  const origQuotaFindOneAndUpdate = TelemetryQuota.findOneAndUpdate.bind(TelemetryQuota);
   const origWorkflowFind = Workflow.find.bind(Workflow);
   const origWorkflowFindOne = Workflow.findOne.bind(Workflow);
   const origWorkflowCreate = Workflow.create.bind(Workflow);
@@ -92,6 +96,7 @@ async function main() {
   let capturedDeviceUpdateArgs = null;
 
   const { rawKey: deviceApiKeyA, keyHash: deviceKeyHashA } = generateDeviceApiKeyPair();
+  const quotaStore = new Map();
 
   User.findOne = async () => null;
   Device.findOne = (query) => {
@@ -135,6 +140,16 @@ async function main() {
     ...doc,
     timestamp: new Date(),
   });
+  TelemetryQuota.findOneAndUpdate = async (filter, update, options) => {
+    let bucket = quotaStore.get(filter._id);
+    if (!bucket && options.upsert) {
+      bucket = { _id: filter._id, count: 0, ...update.$setOnInsert };
+      quotaStore.set(filter._id, bucket);
+    }
+    if (!bucket) return null;
+    bucket.count += update.$inc.count;
+    return bucket;
+  };
   Workflow.find = async () => [];
   Workflow.findOne = async ({ _id, userId }) => {
     if (_id === ownedWorkflowId && userId === USER_A) {
@@ -185,6 +200,124 @@ async function main() {
   console.log(`\nRunning Input Validation Security Tests against ${baseUrl}\n`);
 
   try {
+    await runTest("0. Password validation enforces bcrypt's 72 UTF-8 byte limit", async () => {
+      const exactAsciiPassword = `${"A".repeat(71)}1`;
+      const exactUnicodePassword = `${"é".repeat(35)}A1`;
+      const longAsciiPassword = `${"A".repeat(72)}1`;
+      const longUnicodePassword = `${"é".repeat(36)}A1`;
+
+      assert.equal(Buffer.byteLength(exactAsciiPassword, "utf8"), 72);
+      assert.equal(Buffer.byteLength(exactUnicodePassword, "utf8"), 72);
+      assert.equal(registerSchema.safeParse({
+        name: "Boundary Test",
+        email: "boundary@example.com",
+        password: exactAsciiPassword,
+      }).success, true);
+      assert.equal(registerSchema.safeParse({
+        name: "Boundary Test",
+        email: "boundary@example.com",
+        password: exactUnicodePassword,
+      }).success, true);
+      assert.equal(loginSchema.safeParse({ email: "boundary@example.com", password: exactAsciiPassword }).success, true);
+      assert.equal(loginSchema.safeParse({ email: "boundary@example.com", password: exactUnicodePassword }).success, true);
+
+      for (const password of [longAsciiPassword, longUnicodePassword]) {
+        assert.ok(Buffer.byteLength(password, "utf8") > 72);
+        assert.equal(registerSchema.safeParse({
+          name: "Boundary Test",
+          email: "boundary@example.com",
+          password,
+        }).success, false);
+        assert.equal(loginSchema.safeParse({ email: "boundary@example.com", password }).success, false);
+      }
+
+      const rejectedRegistration = await request("POST", "/api/auth/register", {
+        name: "Boundary Test",
+        email: "over-limit@example.com",
+        password: longAsciiPassword,
+      });
+      assert.equal(rejectedRegistration.status, 422);
+      assert.equal(JSON.stringify(rejectedRegistration.data).includes(longAsciiPassword), false);
+
+      const validExistingPassword = "ExistingPass9";
+      const existingPasswordHash = await bcrypt.hash(validExistingPassword, 12);
+      const existingUser = {
+        _id: new mongoose.Types.ObjectId(),
+        name: "Existing User",
+        email: "existing@example.com",
+        role: "user",
+        password: existingPasswordHash,
+      };
+      User.findOne = () => ({ select: async () => existingUser });
+      try {
+        const compatibleLogin = await request("POST", "/api/auth/login", {
+          email: existingUser.email,
+          password: validExistingPassword,
+        });
+        assert.equal(compatibleLogin.status, 200);
+        assert.equal(compatibleLogin.data.success, true);
+      } finally {
+        User.findOne = async () => null;
+      }
+    });
+
+    await runTest("0b. Registration hides duplicate email and never returns a login token", async () => {
+      const originalCreate = User.create;
+      const newEmail = "neutral-new@example.com";
+      const duplicateEmail = "neutral-existing@example.com";
+      User.create = async (doc) => ({ _id: new mongoose.Types.ObjectId(), ...doc });
+      const first = await request("POST", "/api/auth/register", {
+        name: "Neutral Test", email: newEmail, password: "SafePass123",
+      });
+
+      User.create = async () => {
+        const duplicate = new Error("duplicate key");
+        duplicate.code = 11000;
+        duplicate.keyPattern = { email: 1 };
+        duplicate.keyValue = { email: duplicateEmail };
+        throw duplicate;
+      };
+      const duplicate = await request("POST", "/api/auth/register", {
+        name: "Neutral Test", email: duplicateEmail, password: "SafePass123",
+      });
+      User.create = originalCreate;
+
+      assert.equal(first.status, 200);
+      assert.equal(duplicate.status, first.status);
+      assert.deepEqual(duplicate.data, first.data);
+      assert.equal("token" in first.data, false);
+      assert.equal("data" in first.data, false);
+    });
+
+    await runTest("0c. Unknown and incorrect login credentials receive the same generic response", async () => {
+      const originalFindOne = User.findOne;
+      const originalCompare = bcrypt.compare;
+      let unknownAccountCompared = false;
+      const validHash = await bcrypt.hash("SafePass123", 12);
+      User.findOne = () => ({ select: async () => ({
+        _id: new mongoose.Types.ObjectId(), name: "Test User", email: "known@example.com",
+        role: "user", password: validHash,
+      }) });
+      const wrongPassword = await request("POST", "/api/auth/login", {
+        email: "known@example.com", password: "WrongPass123",
+      });
+      User.findOne = () => ({ select: async () => null });
+      bcrypt.compare = async (...args) => {
+        unknownAccountCompared = true;
+        return originalCompare(...args);
+      };
+      const unknownEmail = await request("POST", "/api/auth/login", {
+        email: "unknown@example.com", password: "WrongPass123",
+      });
+      User.findOne = originalFindOne;
+      bcrypt.compare = originalCompare;
+
+      assert.equal(unknownEmail.status, wrongPassword.status);
+      assert.deepEqual(unknownEmail.data, wrongPassword.data);
+      assert.equal(unknownEmail.data.message, "Invalid email or password");
+      assert.equal(unknownAccountCompared, true);
+    });
+
     // ── 1. Non-finite & coerced numeric values ────────────────────────────────
     await runTest("1a. Zod rejects literal NaN, Infinity, -Infinity across all numeric fields", async () => {
       for (const bad of [NaN, Infinity, -Infinity, "NaN", "Infinity", "-Infinity", "", null, true, false]) {
@@ -610,9 +743,11 @@ async function main() {
     });
   } finally {
     User.findOne = origUserFindOne;
+    User.create = origUserCreate;
     Device.findOne = origDeviceFindOne;
     Device.findOneAndUpdate = origDeviceFindOneAndUpdate;
     Telemetry.create = origTelemetryCreate;
+    TelemetryQuota.findOneAndUpdate = origQuotaFindOneAndUpdate;
     Workflow.find = origWorkflowFind;
     Workflow.findOne = origWorkflowFindOne;
     Workflow.create = origWorkflowCreate;

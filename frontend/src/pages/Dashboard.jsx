@@ -109,7 +109,7 @@ export default function Dashboard() {
     return (
       <div className="space-y-6">
         <div className="h-8 w-48 skeleton rounded-lg" />
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 min-[1366px]:grid-cols-4 gap-3 sm:gap-4">
           {[...Array(4)].map((_, i) => (
             <div key={i} className="h-24 skeleton rounded-xl" />
           ))}
@@ -131,7 +131,7 @@ export default function Dashboard() {
       </div>
 
       {/* Stats grid */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 min-[1366px]:grid-cols-4 gap-3 sm:gap-4">
         <StatCard icon={Cpu}           label="Total Devices"    value={devices.length}      sub={`${onlineDevices} online`}       color="primary"   />
         <StatCard icon={Wifi}          label="Online Devices"   value={onlineDevices}        sub={offlineDevices > 0 ? `${offlineDevices} offline` : 'All online'} color="success" />
         <StatCard icon={Bell}          label="Unread Alerts"    value={unreadAlerts}         sub={`${alerts.length} total`}        color={unreadAlerts > 0 ? 'error' : 'success'} />
@@ -162,7 +162,7 @@ export default function Dashboard() {
                   <p className="text-label-sm text-on-surface-variant font-mono truncate">{device.deviceId}</p>
                   {reading ? (
                     <>
-                      <div className="flex gap-5 mt-3">
+                      <div className="flex flex-wrap gap-x-5 gap-y-2 mt-3">
                         <div>
                           <p className="text-label-sm text-on-surface-variant">Temperature</p>
                           <p className="text-title-md text-warning font-semibold">{formatReading(reading.temperature, '°C')}</p>
@@ -263,7 +263,7 @@ export default function Dashboard() {
                     <div className={`w-2 h-2 rounded-full flex-shrink-0 ${device.status === 'online' ? 'bg-success' : 'bg-on-surface-variant'}`} />
                     <div className="min-w-0">
                       <p className="text-body-sm text-on-surface font-medium truncate">{device.name}</p>
-                      <p className="text-label-sm text-on-surface-variant">{device.deviceId} · {device.deviceType}</p>
+                      <p className="text-label-sm text-on-surface-variant break-all">{device.deviceId} · {device.deviceType}</p>
                     </div>
                   </div>
                   <span className={`text-label-sm font-semibold flex-shrink-0 ${device.status === 'online' ? 'text-success' : 'text-on-surface-variant'}`}>
