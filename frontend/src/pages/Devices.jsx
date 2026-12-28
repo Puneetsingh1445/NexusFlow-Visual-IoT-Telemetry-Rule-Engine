@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { deviceService } from '../services/deviceService'
 import {
-  Cpu, Plus, X, Loader2, AlertCircle, CheckCircle,
+  Cpu, Plus, X, Loader2, AlertCircle, CheckCircle, Pencil, Trash2,
   Wifi, WifiOff, MapPin, Tag, Clock, KeyRound, Copy, Check,
 } from 'lucide-react'
 
@@ -25,6 +25,8 @@ export default function Devices() {
   const [devices, setDevices] = useState([])
   const [loading, setLoading] = useState(true)
   const [showForm, setShowForm] = useState(false)
+  const [editingDevice, setEditingDevice] = useState(null)
+  const [deletingId, setDeletingId] = useState('')
   const [form, setForm] = useState(INITIAL_FORM)
   const [formLoading, setFormLoading] = useState(false)
   const [error, setError] = useState('')
@@ -54,23 +56,29 @@ export default function Devices() {
 
   const handleSubmit = async (e) => {
     e.preventDefault()
-    if (!form.name.trim() || !form.deviceId.trim()) {
-      setError('Name and Device ID are required.')
+    if (!form.name.trim() || (!editingDevice && !form.deviceId.trim())) {
+      setError(editingDevice ? 'Device name is required.' : 'Name and Device ID are required.')
       return
     }
     setFormLoading(true)
     setError('')
     try {
-      const data = await deviceService.createDevice({
+      const payload = {
         name: form.name.trim(),
-        deviceId: form.deviceId.trim(),
         deviceType: form.deviceType,
         location: form.location.trim() || 'Unknown',
-      })
-      setDevices((prev) => [data.data, ...prev])
+      }
+      if (editingDevice) {
+        const data = await deviceService.updateDevice(editingDevice._id, payload)
+        setDevices((prev) => prev.map((device) => device._id === editingDevice._id ? data.data : device))
+      } else {
+        const data = await deviceService.createDevice({ ...payload, deviceId: form.deviceId.trim() })
+        setDevices((prev) => [data.data, ...prev])
+      }
       setForm(INITIAL_FORM)
       setShowForm(false)
-      setSuccess('Device registered successfully!')
+      setEditingDevice(null)
+      setSuccess(editingDevice ? 'Device updated successfully.' : 'Device registered successfully!')
       setTimeout(() => setSuccess(''), 3000)
     } catch (err) {
       setError(
@@ -80,6 +88,37 @@ export default function Devices() {
       )
     } finally {
       setFormLoading(false)
+    }
+  }
+
+  const openEdit = async (device) => {
+    setError('')
+    setFormLoading(true)
+    try {
+      const result = await deviceService.getDeviceById(device._id)
+      const current = result.data
+      setEditingDevice(current)
+      setForm({ name: current.name || '', deviceId: current.deviceId || '', deviceType: current.deviceType || 'other', location: current.location || '' })
+      setShowForm(true)
+    } catch (err) {
+      setError(err?.response?.data?.message || 'Failed to load device details.')
+    } finally {
+      setFormLoading(false)
+    }
+  }
+
+  const handleDelete = async (device) => {
+    if (!window.confirm(`Delete device “${device.name}” (${device.deviceId})? Associated telemetry and workflows will remain.`)) return
+    setDeletingId(device._id)
+    try {
+      await deviceService.deleteDevice(device._id)
+      setDevices((prev) => prev.filter((item) => item._id !== device._id))
+      setSuccess(`Device “${device.name}” deleted.`)
+      setTimeout(() => setSuccess(''), 3000)
+    } catch (err) {
+      setError(err?.response?.data?.message || 'Failed to delete device. Please try again.')
+    } finally {
+      setDeletingId('')
     }
   }
 
@@ -184,7 +223,7 @@ export default function Devices() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 overflow-y-auto">
           <div className="bg-surface border border-outline/40 rounded-xl w-full max-w-md max-h-[calc(100dvh-1.5rem)] overflow-y-auto shadow-2xl">
             <div className="flex items-center justify-between p-5 border-b border-outline/40">
-              <h2 className="text-title-lg text-on-surface">Register New Device</h2>
+              <h2 className="text-title-lg text-on-surface">{editingDevice ? 'Edit Device' : 'Register New Device'}</h2>
               <button onClick={() => { setShowForm(false); setError(''); setForm(INITIAL_FORM) }} className="text-on-surface-variant hover:text-on-surface transition-colors">
                 <X className="w-5 h-5" />
               </button>
@@ -197,7 +236,7 @@ export default function Devices() {
                 </div>
               )}
               <Field label="Device Name" name="name" value={form.name} onChange={handleChange} placeholder="Living Room Sensor" required />
-              <Field label="Device ID" name="deviceId" value={form.deviceId} onChange={handleChange} placeholder="device-001" required hint="Unique identifier (e.g. device-001)" />
+              {!editingDevice && <Field label="Device ID" name="deviceId" value={form.deviceId} onChange={handleChange} placeholder="device-001" required hint="Unique identifier (e.g. device-001)" />}
               <div>
                 <label className="block text-label-md text-on-surface-variant mb-1.5">Device Type</label>
                 <select
@@ -213,11 +252,11 @@ export default function Devices() {
               </div>
               <Field label="Location" name="location" value={form.location} onChange={handleChange} placeholder="Living Room (optional)" />
               <div className="flex gap-3 pt-2">
-                <button type="button" onClick={() => { setShowForm(false); setError(''); setForm(INITIAL_FORM) }} className="flex-1 border border-outline/60 text-on-surface-variant hover:text-on-surface py-2.5 rounded-lg text-label-lg transition-all">
+                <button type="button" onClick={() => { setShowForm(false); setEditingDevice(null); setError(''); setForm(INITIAL_FORM) }} className="flex-1 border border-outline/60 text-on-surface-variant hover:text-on-surface py-2.5 rounded-lg text-label-lg transition-all">
                   Cancel
                 </button>
                 <button type="submit" disabled={formLoading} className="flex-1 bg-primary hover:bg-primary-hover text-on-primary py-2.5 rounded-lg text-label-lg font-semibold transition-all disabled:opacity-60 flex items-center justify-center gap-2">
-                  {formLoading ? <><Loader2 className="w-4 h-4 animate-spin" />Registering…</> : 'Register'}
+                  {formLoading ? <><Loader2 className="w-4 h-4 animate-spin" />Saving…</> : editingDevice ? 'Save Changes' : 'Register'}
                 </button>
               </div>
             </form>
@@ -242,7 +281,7 @@ export default function Devices() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {devices.map((device) => (
-            <DeviceCard key={device._id} device={device} loading={keyLoadingId === device._id} onGenerateApiKey={handleGenerateApiKey} />
+            <DeviceCard key={device._id} device={device} deleting={deletingId === device._id} loading={keyLoadingId === device._id || deletingId === device._id} onGenerateApiKey={handleGenerateApiKey} onEdit={openEdit} onDelete={handleDelete} />
           ))}
         </div>
       )}
@@ -270,7 +309,7 @@ function Field({ label, name, value, onChange, placeholder, required, hint }) {
   )
 }
 
-function DeviceCard({ device, loading, onGenerateApiKey }) {
+function DeviceCard({ device, loading, deleting, onGenerateApiKey, onEdit, onDelete }) {
   const isOnline = device.status === 'online'
   return (
     <div className="bg-surface border border-outline/40 rounded-xl p-5 hover:border-outline/60 transition-all">
@@ -306,6 +345,10 @@ function DeviceCard({ device, loading, onGenerateApiKey }) {
         )}
       </div>
       <div className="mt-4 pt-4 border-t border-outline/30">
+        <div className="grid grid-cols-2 gap-2 mb-2">
+          <button type="button" onClick={() => onEdit(device)} disabled={loading} className="flex items-center justify-center gap-1.5 border border-outline/60 hover:border-primary/60 text-on-surface-variant py-2 rounded-lg text-label-md disabled:opacity-50"><Pencil className="w-3.5 h-3.5" />Edit</button>
+          <button type="button" onClick={() => onDelete(device)} disabled={loading} className="flex items-center justify-center gap-1.5 border border-error/40 hover:bg-error/10 text-error py-2 rounded-lg text-label-md disabled:opacity-50">{deleting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}{deleting ? 'Deleting…' : 'Delete'}</button>
+        </div>
         {device.apiKeyPrefix && <p className="text-label-sm text-on-surface-variant mb-2">Active key: <span className="font-mono">{device.apiKeyPrefix}…</span></p>}
         <button type="button" onClick={() => onGenerateApiKey(device)} disabled={loading} className="w-full flex items-center justify-center gap-2 border border-outline/60 hover:border-primary/60 text-on-surface-variant hover:text-on-surface py-2 rounded-lg text-label-md transition-all disabled:opacity-60">
           {loading ? <><Loader2 className="w-4 h-4 animate-spin" />{device.apiKeyPrefix ? 'Rotating…' : 'Generating…'}</> : <><KeyRound className="w-4 h-4" />{device.apiKeyPrefix ? 'Rotate API Key' : 'Generate API Key'}</>}

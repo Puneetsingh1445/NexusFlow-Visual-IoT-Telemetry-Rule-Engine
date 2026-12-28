@@ -10,6 +10,7 @@ import Analytics from './pages/Analytics'
 import Workflows from './pages/Workflows'
 import Alerts from './pages/Alerts'
 import Settings from './pages/Settings'
+import Landing from './pages/Landing'
 
 export default function App() {
   return (
@@ -19,17 +20,16 @@ export default function App() {
           {/* Public routes */}
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
+          <Route path="/" element={<Landing />} />
 
           {/* Protected routes wrapped in DashboardLayout */}
           <Route
-            path="/"
             element={
               <ProtectedRoute>
                 <DashboardLayout />
               </ProtectedRoute>
             }
           >
-            <Route index element={<Navigate to="/dashboard" replace />} />
             <Route path="dashboard" element={<Dashboard />} />
             <Route path="devices" element={<Devices />} />
             <Route path="analytics" element={<Analytics />} />
