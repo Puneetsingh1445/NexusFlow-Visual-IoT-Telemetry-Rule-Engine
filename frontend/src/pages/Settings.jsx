@@ -1,132 +1,80 @@
 import { useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { useNavigate } from 'react-router-dom'
-import {
-  User, Shield, Bell, Palette, LogOut,
-  CheckCircle, Radio,
-} from 'lucide-react'
+import { User, Shield, Bell, Palette, LogOut, Radio, Server, Code2, HelpCircle, LockKeyhole, X } from 'lucide-react'
+
+const endpoints = [
+  ['POST', '/api/auth/login', 'Authenticate a user'], ['POST', '/api/auth/register', 'Create an account'], ['GET', '/api/auth/me', 'Documented by the frontend; route not present in current auth router'],
+  ['GET', '/api/devices', 'List your devices'], ['POST', '/api/devices', 'Register a device'], ['GET', '/api/telemetry/:deviceId', 'Read device telemetry'], ['POST', '/api/telemetry', 'Ingest device telemetry'],
+  ['GET', '/api/workflows', 'List workflows'], ['POST', '/api/workflows', 'Create a workflow'], ['PUT', '/api/workflows/:id', 'Update a workflow'], ['DELETE', '/api/workflows/:id', 'Delete a workflow'],
+  ['GET', '/api/alerts', 'List alerts'], ['PATCH', '/api/alerts/:id/read', 'Mark an alert as read'], ['DELETE', '/api/alerts/:id', 'Delete an alert'],
+]
 
 export default function Settings() {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
-  const [toast, setToast] = useState('')
+  const [confirmSignOut, setConfirmSignOut] = useState(false)
+  const profileName = typeof user?.name === 'string' ? user.name : ''
+  const initials = profileName.trim().split(/\s+/).filter(Boolean).map(part => part[0]).join('').toUpperCase().slice(0, 2) || 'U'
+  const backendUrl = (import.meta.env.VITE_API_URL || 'http://localhost:5000').replace(/\/$/, '')
 
-  const showToast = (msg) => { setToast(msg); setTimeout(() => setToast(''), 3000) }
-
-  const handleLogout = () => {
+  const signOut = () => {
     logout()
-    navigate('/login')
+    navigate('/login', { replace: true })
   }
 
-  return (
-    <div className="space-y-6 max-w-2xl">
-      {/* Header */}
-      <div>
-        <h1 className="text-headline-lg text-on-surface">Settings</h1>
-        <p className="text-body-md text-on-surface-variant mt-0.5">Manage your account and application preferences.</p>
+  return <div className="max-w-4xl space-y-6 pb-8">
+    <header className="mb-2"><p className="text-label-sm uppercase tracking-[.18em] text-primary">Workspace</p><h1 className="text-headline-lg text-on-surface mt-1">Settings</h1><p className="text-body-md text-on-surface-variant mt-1">Your account, platform details, and available controls.</p></header>
+
+    <section className="rounded-2xl border border-outline/40 bg-surface p-5 sm:p-6">
+      <SectionTitle icon={User} title="Profile" detail="Account information associated with your session" />
+      <div className="mt-5 flex flex-col gap-5 sm:flex-row sm:items-center">
+        <div className="settings-avatar h-16 w-16 shrink-0">{initials}</div>
+        <div className="grid min-w-0 flex-1 gap-3 sm:grid-cols-2">
+          <ReadOnlyField label="Full name" value={user?.name || 'Not available'} />
+          <ReadOnlyField label="Email address" value={user?.email || 'Not available'} />
+          <ReadOnlyField label="Account role" value={user?.role || 'User'} />
+          <ReadOnlyField label="Member since" value={user?.createdAt ? new Date(user.createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) : '—'} />
+        </div>
       </div>
+      <Notice icon={HelpCircle} title="Profile editing isn’t available yet" text="The backend currently has no profile update endpoint. Your account details are shown here as read-only; no local-only edits are offered." />
+    </section>
 
-      {/* Toast */}
-      {toast && (
-        <div className="flex items-center gap-2 bg-success/10 border border-success/30 rounded-lg px-4 py-3">
-          <CheckCircle className="w-4 h-4 text-success" />
-          <p className="text-body-sm text-on-success-container">{toast}</p>
-        </div>
-      )}
+    <section className="rounded-2xl border border-outline/40 bg-surface p-5 sm:p-6">
+      <SectionTitle icon={Shield} title="Security" detail="Authentication is managed by your NexusFlow account" />
+      <div className="mt-5 flex items-start gap-3 rounded-xl border border-outline/30 bg-surface-container/50 p-4">
+        <LockKeyhole className="mt-0.5 h-4 w-4 shrink-0 text-primary"/><div><p className="text-label-lg text-on-surface">Password authentication</p><p className="mt-1 text-body-sm text-on-surface-variant">Your session uses the existing JWT login flow. Password changes and password recovery are not currently exposed by the backend.</p></div>
+      </div>
+    </section>
 
-      {/* Profile card */}
-      <section className="bg-surface border border-outline/40 rounded-xl p-5">
-        <div className="flex items-center gap-3 mb-5">
-          <User className="w-5 h-5 text-primary" />
-          <h2 className="text-title-md text-on-surface">Profile</h2>
-        </div>
-        <div className="flex items-center gap-4">
-          <div className="w-16 h-16 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center">
-            <span className="text-headline-md text-primary font-bold">
-              {user?.name?.split(' ').map((w) => w[0]).join('').toUpperCase().slice(0, 2) || 'U'}
-            </span>
-          </div>
-          <div className="min-w-0">
-            <p className="text-title-md text-on-surface">{user?.name}</p>
-            <p className="text-body-md text-on-surface-variant break-all">{user?.email}</p>
-            <p className="text-label-sm text-on-surface-variant mt-0.5">
-              Member since {user?.createdAt ? new Date(user.createdAt).toLocaleDateString() : '—'}
-            </p>
-          </div>
-        </div>
-      </section>
+    <section className="rounded-2xl border border-outline/40 bg-surface p-5 sm:p-6">
+      <SectionTitle icon={Bell} title="Notifications" detail="Alerts generated by your workflows appear in the Alerts page" />
+      <div className="mt-5 rounded-xl border border-outline/30 bg-surface-container/50 p-4"><p className="text-label-lg text-on-surface">In-app alerts</p><p className="mt-1 text-body-sm text-on-surface-variant">Workflow alerts are available in the application and through its existing real-time connection. There are no saved notification delivery preferences to configure.</p></div>
+    </section>
 
-      {/* Application info */}
-      <section className="bg-surface border border-outline/40 rounded-xl p-5">
-        <div className="flex items-center gap-3 mb-5">
-          <Radio className="w-5 h-5 text-primary" />
-          <h2 className="text-title-md text-on-surface">Application</h2>
-        </div>
-        <div className="space-y-3">
-          <InfoRow label="Version" value="1.0.0" />
-          <InfoRow label="Backend" value="http://localhost:5000" />
-          <InfoRow label="Frontend" value="http://localhost:5173" />
-          <InfoRow label="Stack" value="React · Vite · Tailwind · Node.js · MongoDB" />
-        </div>
-      </section>
+    <section className="rounded-2xl border border-outline/40 bg-surface p-5 sm:p-6">
+      <SectionTitle icon={Palette} title="Appearance" detail="NexusFlow uses its current dark interface" />
+      <div className="mt-5 flex items-center justify-between gap-4 rounded-xl border border-outline/30 bg-surface-container/50 p-4"><div><p className="text-label-lg text-on-surface">Dark theme</p><p className="mt-1 text-body-sm text-on-surface-variant">Theme selection and saved appearance preferences are not currently supported.</p></div><span className="shrink-0 rounded-full border border-primary/25 bg-primary/10 px-3 py-1 text-label-sm font-medium text-primary">Current</span></div>
+    </section>
 
-      {/* API info */}
-      <section className="bg-surface border border-outline/40 rounded-xl p-5">
-        <div className="flex items-center gap-3 mb-5">
-          <Shield className="w-5 h-5 text-primary" />
-          <h2 className="text-title-md text-on-surface">API Endpoints</h2>
-        </div>
-        <div className="space-y-2 font-mono">
-          {[
-            ['POST',   '/api/auth/login'],
-            ['POST',   '/api/auth/register'],
-            ['GET',    '/api/auth/me'],
-            ['GET',    '/api/devices'],
-            ['POST',   '/api/devices'],
-            ['GET',    '/api/telemetry/:deviceId'],
-            ['POST',   '/api/telemetry'],
-            ['GET',    '/api/workflows'],
-            ['POST',   '/api/workflows'],
-            ['PUT',    '/api/workflows/:id'],
-            ['DELETE', '/api/workflows/:id'],
-            ['GET',    '/api/alerts'],
-            ['PATCH',  '/api/alerts/:id/read'],
-            ['DELETE', '/api/alerts/:id'],
-          ].map(([method, path]) => (
-            <div key={path} className="flex items-start gap-2 sm:items-center sm:gap-3 text-mono-sm py-1 border-b border-outline/20 last:border-0">
-              <span className={`flex-shrink-0 w-14 text-center text-label-sm font-bold rounded px-1.5 py-0.5 ${
-                method === 'GET' ? 'bg-success/10 text-success'
-                : method === 'POST' ? 'bg-primary/10 text-primary'
-                : method === 'PUT' ? 'bg-warning/10 text-warning'
-                : method === 'PATCH' ? 'bg-secondary/10 text-secondary'
-                : 'bg-error/10 text-error'
-              }`}>{method}</span>
-              <span className="min-w-0 break-all text-on-surface-variant">{path}</span>
-            </div>
-          ))}
-        </div>
-      </section>
+    <section className="rounded-2xl border border-outline/40 bg-surface p-5 sm:p-6">
+      <SectionTitle icon={Radio} title="Application information" detail="Runtime configuration and technology" />
+      <div className="mt-5 grid gap-3 sm:grid-cols-2"><InfoTile icon={Code2} label="Version" value="1.0.0"/><InfoTile icon={Server} label="Backend URL" value={backendUrl}/><InfoTile icon={Radio} label="Frontend URL" value={window.location.origin}/><InfoTile icon={Code2} label="Technology" value="React · Vite · Tailwind · Node.js · Express · MongoDB · Socket.IO"/></div>
+    </section>
 
-      {/* Logout */}
-      <section className="bg-surface border border-outline/40 rounded-xl p-5">
-        <h2 className="text-title-md text-on-surface mb-4">Account Actions</h2>
-        <button
-          onClick={handleLogout}
-          className="flex items-center gap-2 bg-error/10 hover:bg-error/20 text-error border border-error/30 px-4 py-2.5 rounded-lg text-label-lg font-semibold transition-all"
-        >
-          <LogOut className="w-4 h-4" />
-          Sign out
-        </button>
-      </section>
-    </div>
-  )
+    <section className="rounded-2xl border border-outline/40 bg-surface p-5 sm:p-6">
+      <SectionTitle icon={Code2} title="API reference" detail="Existing application endpoints" />
+      <div className="mt-5 overflow-hidden rounded-xl border border-outline/30"><div className="hidden grid-cols-[72px_minmax(0,1fr)_minmax(150px,.8fr)] gap-3 bg-surface-container px-4 py-2 text-label-sm uppercase tracking-wider text-on-surface-variant sm:grid"><span>Method</span><span>Endpoint</span><span>Purpose</span></div>{endpoints.map(([method, path, purpose]) => <div key={`${method}-${path}`} className="grid grid-cols-[54px_minmax(0,1fr)] gap-x-3 gap-y-1 border-t border-outline/20 px-3 py-2.5 text-sm first:border-t-0 sm:grid-cols-[72px_minmax(0,1fr)_minmax(150px,.8fr)] sm:items-center sm:px-4"><span className={`w-fit rounded px-2 py-1 font-mono text-[10px] font-bold ${methodTone(method)}`}>{method}</span><code className="min-w-0 break-all text-[11px] text-on-surface sm:text-xs">{path}</code><span className="col-start-2 text-[11px] text-on-surface-variant sm:col-start-auto">{purpose}</span></div>)}</div>
+    </section>
+
+    <section className="flex flex-col gap-4 rounded-2xl border border-error/20 bg-surface p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6"><div><h2 className="text-title-md text-on-surface">Sign out</h2><p className="mt-1 text-body-sm text-on-surface-variant">End this session on this device.</p></div><button onClick={() => setConfirmSignOut(true)} className="flex min-h-11 items-center justify-center gap-2 rounded-lg border border-error/30 bg-error/10 px-4 py-2.5 text-label-lg font-semibold text-error transition hover:bg-error/20"><LogOut className="h-4 w-4"/> Sign out</button></section>
+
+    {confirmSignOut && <div className="fixed inset-0 z-50 grid place-items-center bg-black/65 p-4" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setConfirmSignOut(false) }}><div role="dialog" aria-modal="true" aria-labelledby="signout-title" className="w-full max-w-sm rounded-2xl border border-outline/50 bg-surface p-5 shadow-2xl"><div className="flex items-start justify-between"><div><h2 id="signout-title" className="text-title-md text-on-surface">Sign out of NexusFlow?</h2><p className="mt-2 text-body-sm text-on-surface-variant">You’ll need to sign in again to access your workspace.</p></div><button onClick={() => setConfirmSignOut(false)} aria-label="Close dialog" className="rounded-lg p-1 text-on-surface-variant hover:bg-surface-container"><X size={18}/></button></div><div className="mt-6 flex justify-end gap-3"><button onClick={() => setConfirmSignOut(false)} className="rounded-lg border border-outline/40 px-4 py-2 text-label-md text-on-surface hover:bg-surface-container">Cancel</button><button onClick={signOut} className="rounded-lg bg-error px-4 py-2 text-label-md font-semibold text-white hover:brightness-110">Sign out</button></div></div></div>}
+  </div>
 }
 
-function InfoRow({ label, value }) {
-  return (
-    <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between py-2 border-b border-outline/20 last:border-0">
-      <span className="text-label-md text-on-surface-variant">{label}</span>
-      <span className="break-all text-body-sm text-on-surface font-mono sm:text-right">{value}</span>
-    </div>
-  )
-}
+function SectionTitle({ icon: Icon, title, detail }) { return <div className="flex items-center gap-3"><span className="settings-section-icon"><Icon/></span><div><h2 className="text-title-md text-on-surface">{title}</h2><p className="mt-0.5 text-body-sm text-on-surface-variant">{detail}</p></div></div> }
+function ReadOnlyField({ label, value }) { return <div className="min-w-0 rounded-xl border border-outline/30 bg-surface-container/40 px-3 py-2.5"><p className="text-label-sm text-on-surface-variant">{label}</p><p className="mt-1 break-words text-body-sm text-on-surface">{value}</p></div> }
+function InfoTile({ icon: Icon, label, value }) { return <div className="flex min-w-0 items-center gap-3 rounded-xl border border-outline/30 bg-surface-container/40 p-3"><span className="settings-info-icon"><Icon/></span><div className="min-w-0"><p className="text-label-sm text-on-surface-variant">{label}</p><p className="mt-1 break-all font-mono text-[11px] leading-relaxed text-on-surface">{value}</p></div></div> }
+function Notice({ icon: Icon, title, text }) { return <div className="mt-4 flex gap-3 rounded-xl border border-primary/20 bg-primary/5 p-3.5"><Icon className="mt-0.5 h-4 w-4 shrink-0 text-primary"/><div><p className="text-label-md text-on-surface">{title}</p><p className="mt-1 text-body-sm text-on-surface-variant">{text}</p></div></div> }
+function methodTone(method) { return method === 'GET' ? 'bg-success/10 text-success' : method === 'POST' ? 'bg-primary/10 text-primary' : method === 'PUT' || method === 'PATCH' ? 'bg-warning/10 text-warning' : 'bg-error/10 text-error' }
