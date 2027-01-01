@@ -9,7 +9,6 @@
  */
 
 import rateLimit from "express-rate-limit";
-import { createRedisRateLimitStore } from "../config/sharedRateLimitStore.js";
 
 const RATE_LIMIT_ERROR_RESPONSE = {
   success: false,
@@ -39,16 +38,14 @@ export const createRateLimiter = ({
     legacyHeaders: false,
     message,
     passOnStoreError: false,
-    ...(store
-      ? { store }
-      : process.env.NODE_ENV === "production"
-        ? { store: createRedisRateLimitStore(`nexusflow:http:${namespace}:`) }
-        : {}),
+    // When no store is provided, express-rate-limit uses its built-in
+    // per-process memory store. This keeps startup independent of Redis.
+    ...(store ? { store } : {}),
     ...options,
   });
 
   // Store failures must not fail open. Convert them to a generic 503 instead
-  // of allowing traffic through or exposing Redis error details.
+  // of allowing traffic through or exposing internal store details.
   return (req, res, next) => {
     const handleLimiterResult = (error) => {
       if (error) {

@@ -1,10 +1,5 @@
 
-import dns from "node:dns";
 import mongoose from "mongoose";
-import "dotenv/config";
-
-// Configure DNS before connecting to MongoDB
-dns.setServers(["8.8.8.8", "1.1.1.1"]);
 
 const connectDB = async () => {
   try {
@@ -31,15 +26,23 @@ const connectDB = async () => {
     console.log("Connecting to MongoDB...");
 
     await mongoose.connect(uri, {
-      serverSelectionTimeoutMS: 15000,
+      // Use the host's configured resolver for Atlas SRV records. Hardcoding
+      // public DNS here can hang when outbound DNS is restricted by hosting.
+      serverSelectionTimeoutMS: 10_000,
+      connectTimeoutMS: 10_000,
     });
 
     console.log("MongoDB Connected Successfully!");
     console.log("Database:", mongoose.connection.name);
 
   } catch (error) {
-    console.error("MongoDB Connection Failed:", error.message);
-    process.exit(1);
+    // Do not echo the URI or driver topology details; they can contain host
+    // identifiers. The error class/code is enough to distinguish timeout/auth.
+    const details = [error?.name, error?.code].filter(Boolean).join(" ");
+    console.error("MongoDB Connection Failed:", details || "Unknown connection error");
+    throw new Error(`MongoDB connection failed${error?.name ? ` (${error.name})` : ""}`, {
+      cause: error,
+    });
   }
 };
 

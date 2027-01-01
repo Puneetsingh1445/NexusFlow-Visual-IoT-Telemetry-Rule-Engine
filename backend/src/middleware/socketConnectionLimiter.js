@@ -1,11 +1,4 @@
 import { createHash } from "node:crypto";
-import { getRateLimitRedisClient } from "../config/sharedRateLimitStore.js";
-
-const REDIS_INCREMENT_SCRIPT = `
-  local hits = redis.call('INCR', KEYS[1])
-  if hits == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
-  return hits
-`;
 const memoryBuckets = new Map();
 
 const parsePositiveInt = (value, fallback) => {
@@ -29,14 +22,8 @@ const incrementMemoryCounter = (key, now, windowMs) => {
 const incrementCounter = async (ip, now, windowMs) => {
   const digest = createHash("sha256").update(ip).digest("hex");
   const key = `nexusflow:socket-attempt:v1:${digest}`;
-  if (process.env.NODE_ENV === "production") {
-    const client = getRateLimitRedisClient();
-    if (!client.isReady) throw new Error("Shared rate-limit store is unavailable");
-    return Number(await client.eval(REDIS_INCREMENT_SCRIPT, {
-      keys: [key],
-      arguments: [String(windowMs)],
-    }));
-  }
+  // Socket.IO attempts are protected per backend process. Expired entries
+  // are replaced on the next attempt for that IP.
   return incrementMemoryCounter(key, now, windowMs);
 };
 

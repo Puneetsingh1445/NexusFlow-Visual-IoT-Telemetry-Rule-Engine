@@ -1,9 +1,4 @@
 
-import dns from "node:dns";
-
-// Configure DNS for MongoDB Atlas
-dns.setServers(["8.8.8.8", "8.8.4.4"]);
-
 // Load environment variables
 import "dotenv/config";
 
@@ -18,7 +13,6 @@ import app from "./app.js";
 import connectDB from "./config/database.js";
 import { socketCorsOptions } from "./config/cors.js";
 import { validateEnv } from "./config/env.js";
-import { connectRateLimitRedis } from "./config/sharedRateLimitStore.js";
 import { createSocketConnectionLimiter } from "./middleware/socketConnectionLimiter.js";
 
 // Create HTTP server using Express
@@ -95,9 +89,6 @@ const startServer = async () => {
   try {
     // Validate required environment configuration before connecting or listening
     const config = validateEnv(process.env);
-
-    // Production uses one Redis connection for all distributed limit stores.
-    if (config.nodeEnv === "production") await connectRateLimitRedis();
 
     // Connect to MongoDB
     await connectDB();

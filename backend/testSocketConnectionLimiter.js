@@ -79,15 +79,15 @@ try {
     second.socket.disconnect();
   });
 
-  await test("Socket limiter rejects safely when its shared counter fails", async () => {
+  await test("Socket limiter rejects safely when its counter fails", async () => {
     const { createSocketConnectionLimiter } = await import("./src/middleware/socketConnectionLimiter.js");
     const guard = createSocketConnectionLimiter({
       getIp: () => "192.0.2.1",
-      increment: async () => { throw new Error("simulated Redis outage"); },
+      increment: async () => { throw new Error("simulated counter outage"); },
     });
     const result = await new Promise((resolve) => guard({}, (error) => resolve(error)));
     assert.match(result.message, /temporarily unavailable/i);
-    assert.equal(result.message.includes("Redis"), false);
+    assert.equal(result.message.includes("counter"), false);
   });
 } finally {
   connectedSocket?.disconnect();

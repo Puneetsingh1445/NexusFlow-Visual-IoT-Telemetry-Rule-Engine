@@ -54,7 +54,6 @@ runTest("2. Valid production configuration (MONGODB_URI + CORS) passes", () => {
     PORT: "8080",
     JWT_SECRET: VALID_PRODUCTION_JWT_SECRET,
     MONGODB_URI: "mongodb+srv://user:pass@cluster0.example.mongodb.net/nexusflow_db",
-    REDIS_URL: "rediss://cache.example.com:6379",
     TRUST_PROXY: "false",
     FRONTEND_URL: "https://app.nexusflow.example",
     CORS_ORIGINS: "https://admin.nexusflow.example",
@@ -68,7 +67,7 @@ runTest("2. Valid production configuration (MONGODB_URI + CORS) passes", () => {
   ]);
 });
 
-runTest("2b. Production requires explicit Redis and proxy trust configuration", () => {
+runTest("2b. Production requires explicit proxy trust but does not require Redis", () => {
   const productionEnv = {
     NODE_ENV: "production",
     JWT_SECRET: VALID_PRODUCTION_JWT_SECRET,
@@ -76,7 +75,6 @@ runTest("2b. Production requires explicit Redis and proxy trust configuration", 
     FRONTEND_URL: "https://app.nexusflow.example",
   };
   assert.throws(() => validateEnv(productionEnv), (error) => {
-    assert.match(error.message, /REDIS_URL is required in production/);
     assert.match(error.message, /TRUST_PROXY must be explicitly configured in production/);
     assert.equal(error.message.includes("user:pass"), false);
     return true;
@@ -86,7 +84,6 @@ runTest("2b. Production requires explicit Redis and proxy trust configuration", 
     assert.throws(
       () => validateEnv({
         ...productionEnv,
-        REDIS_URL: "redis://localhost:6379",
         TRUST_PROXY: trustProxy,
       }),
       /TRUST_PROXY must be false, 0, or an explicit positive integer hop count/
@@ -96,20 +93,12 @@ runTest("2b. Production requires explicit Redis and proxy trust configuration", 
   for (const trustProxy of ["false", "0", "2"]) {
     const cfg = validateEnv({
       ...productionEnv,
-      REDIS_URL: "redis://localhost:6379",
       TRUST_PROXY: trustProxy,
     });
     assert.equal(cfg.trustProxy, trustProxy === "2" ? 2 : false);
   }
 
-  assert.throws(
-    () => validateEnv({
-      ...productionEnv,
-      REDIS_URL: "https://cache.example.com",
-      TRUST_PROXY: "false",
-    }),
-    /REDIS_URL must use redis:\/\/ or rediss:\/\/ and include a host/
-  );
+  assert.doesNotThrow(() => validateEnv({ ...productionEnv, TRUST_PROXY: "false" }));
 });
 
 runTest("2c. Production JWT secret must be canonical base64url with at least 32 decoded bytes", () => {
@@ -117,7 +106,6 @@ runTest("2c. Production JWT secret must be canonical base64url with at least 32 
     NODE_ENV: "production",
     JWT_SECRET: VALID_PRODUCTION_JWT_SECRET,
     MONGODB_URI: "mongodb+srv://user:pass@cluster0.example.mongodb.net/nexusflow_db",
-    REDIS_URL: "redis://localhost:6379",
     TRUST_PROXY: "false",
     FRONTEND_URL: "https://app.nexusflow.example",
   };

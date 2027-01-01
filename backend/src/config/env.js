@@ -111,22 +111,6 @@ export const validateEnv = (env = process.env) => {
     errors.push("TRUST_PROXY must be false, 0, or an explicit positive integer hop count");
   }
 
-  if (nodeEnv === "production") {
-    const redisUrl = typeof env.REDIS_URL === "string" ? env.REDIS_URL.trim() : "";
-    if (!redisUrl) {
-      errors.push("REDIS_URL is required in production");
-    } else {
-      try {
-        const parsedRedisUrl = new URL(redisUrl);
-        if (!["redis:", "rediss:"].includes(parsedRedisUrl.protocol) || !parsedRedisUrl.hostname) {
-          errors.push("REDIS_URL must use redis:// or rediss:// and include a host");
-        }
-      } catch {
-        errors.push("REDIS_URL must use redis:// or rediss:// and include a host");
-      }
-    }
-  }
-
   for (const variable of ["SOCKET_RATE_LIMIT_MAX", "SOCKET_RATE_LIMIT_WINDOW_MS"]) {
     const value = env[variable];
     if (value !== undefined && (!/^\d+$/.test(String(value).trim()) || !Number.isSafeInteger(Number(value)) || Number(value) < 1)) {
